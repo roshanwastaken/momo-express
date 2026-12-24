@@ -180,7 +180,7 @@ export class GameWorld {
     }
     // Painted zebra crossing near the stupa court.
     for (let i = -2; i <= 2; i++) {
-      addMesh(this.scene, new THREE.PlaneGeometry(0.5, 2.0), lineMat, i * 1.45, 0.023, 1.05, {
+      addMesh(this.scene, new THREE.PlaneGeometry(0.5, 2.0), lineMat, i * 1.45, 0.026, 1.05, {
         rotX: -Math.PI / 2,
         cast: false,
         receive: false,

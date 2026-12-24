@@ -336,8 +336,10 @@ function addShopFront(parent: THREE.Object3D, x: number, spec: ShopSpec, seed: n
   const sh = 2.22;
   const topY = baseY + sh;
 
-  // Warm interior glow panel.
-  addBox(g, sw, sh, 0.08, spec.lit === false ? PANE_LIT_DIM : PANE_LIT, 0, baseY + sh / 2, -0.04, {
+  // Warm interior glow panel. Keep its front face slightly proud of the
+  // facade wall (front face of this box at local z = +0.012) so the emissive
+  // pane never shares a depth plane with the textured wall behind it.
+  addBox(g, sw, sh, 0.08, spec.lit === false ? PANE_LIT_DIM : PANE_LIT, 0, baseY + sh / 2, -0.028, {
     cast: false,
     receive: false,
   });

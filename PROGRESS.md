@@ -189,6 +189,34 @@ __momo.reset()              // restart ride
   (`/tmp/opencode/shots/t1_chase.png`, `t1_close.png`, `t1_top.png`,
   `t1_fade_before.png`, `t1_fade.png`). Perf: ~1,961 draw calls, ~221k tris.
 
+### Task 2 (complete): light flicker root cause and fix
+- **Root cause (z-fighting, not lighting/shadow/bloom)**: `addShopFront()` in
+  `src/architecture.ts` placed the emissive shop back-panel (`w × h × 0.08` box at
+  local `z = -0.04`) with its front face at exactly `z = 0`, the same plane as the
+  house facade wall. Both surfaces were opaque and front-facing, so
+  depth-testing produced diagonal brick/plaster hatching that swam over lit shop
+  windows as the camera moved. A scene-wide triangle coplanar-overlap audit found
+  exactly these 8 shop panels (material `PANE_LIT`, colour `ffc45c`) as the only
+  visible cross-material coplanar overlap on the street.
+- **Fix**: moved the glow panel forward so its front face sits at local
+  `z = +0.012` (12 mm proud of the wall, still behind shelves/counter/goods);
+  also raised zebra-crossing paint from `y = 0.023` to `0.026` so it no longer
+  sits 1 mm above the centre-line dash it overlaps near the ramp.
+- **Lights**: no extra real lights added. Scene has 4 light objects total:
+  hemisphere fill, ambient, one shadow-casting directional sun, and one warm
+  `PointLight` at the tea stall. All windows/shop panels use emissive toon
+  materials (`PANE_LIT`, `PANE_LIT_DIM`, `PANE_DARK`); bulbs/flames use HDR
+  unlit glow materials. Emissive intensity is static (no per-frame flicker).
+- **Verified**: `npm run build` clean. Before/after screenshots from the same
+  oblique and down-street cameras (`/tmp/opencode/shots/zf_oblique.png` →
+  `zf_oblique_after.png`, `zf_street.png` → `zf_street_after.png`) show the
+  hatching completely gone. Drove full-throttle past the left-row shop
+  (momo/handicrafts/books) and right-row pharmacy/tailors/shoes/snacks twice
+  each in the real fixed-step loop (~13 m/s, 5/5 steamers, camera outside
+  walls); review shots `t2_left*_f*.png`, `t2_drive*_f*.png` are clean. Re-ran
+  the coplanar audit: zero visible emissive plane conflicts remain (only hidden
+  box undersides/back faces).
+
 ## Known limits / notes
 - Phase 1 is one street only; the wider city, districts, traffic and cutscenes are
   intentionally not started (Phase 2 expands the map in Task 3).
