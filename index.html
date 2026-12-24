@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Momo Express · Kathmandu</title>
+    <style>
+      :root {
+        --ink: #2a1b24;
+        --cream: #ffe8bf;
+        --gold: #ffc45a;
+        --brick: #8a3a2e;
+        --deep: #3a1d1c;
+        --teal: #24544a;
+      }
+      html, body {
+        margin: 0; height: 100%; overflow: hidden;
+        background: #e9a57a;
+      }
+      #game { display: block; width: 100vw; height: 100vh; }
+
+      #hud {
+        position: fixed; inset: 0; pointer-events: none;
+        font-family: "Noto Sans", "Noto Sans Devanagari", system-ui, -apple-system, "Segoe UI", sans-serif;
+        color: var(--cream);
+        text-shadow: 0 1px 0 rgba(42, 20, 18, 0.65);
+        user-select: none;
+      }
+
+      /* ---- Steamer counter: a little brass-bound steamer basket ---- */
+      #counter {
+        position: absolute; top: 18px; left: 18px;
+        display: flex; align-items: center; gap: 12px;
+        padding: 9px 16px 9px 11px;
+        background:
+          linear-gradient(180deg, rgba(58, 29, 28, 0.86), rgba(42, 22, 24, 0.82));
+        border: 2px solid var(--ink);
+        border-radius: 14px;
+        box-shadow:
+          0 0 0 2px rgba(255, 196, 90, 0.55),
+          0 6px 0 rgba(42, 27, 36, 0.55),
+          0 14px 28px rgba(40, 16, 12, 0.35);
+      }
+      #counter::before {
+        content: "";
+        width: 34px; height: 34px; flex: none;
+        border-radius: 50%;
+        background:
+          radial-gradient(circle at 50% 42%, #ffe09a 0 5px, transparent 6px),
+          repeating-conic-gradient(from 0deg, #ffc45a 0 18deg, #e28b2e 18deg 36deg);
+        border: 2px solid var(--ink);
+        box-shadow: inset 0 0 0 3px #fff0c9, 0 2px 0 rgba(42, 27, 36, 0.6);
+      }
+      #counter .label {
+        display: block;
+        font-family: "Noto Sans Devanagari", "Noto Sans", sans-serif;
+        font-size: 11px; font-weight: 700; letter-spacing: 0.14em;
+        color: var(--gold); text-transform: uppercase;
+        margin-bottom: 1px;
+      }
+      #steamers {
+        display: flex; align-items: baseline; gap: 6px;
+        font-size: 21px; font-weight: 800; letter-spacing: 0.015em;
+        color: #fff6e2;
+        font-variant-numeric: tabular-nums;
+      }
+      #steamers small {
+        font-size: 12px; font-weight: 700; letter-spacing: 0.08em;
+        color: #f3c98b; text-transform: uppercase;
+      }
+
+      /* ---- Title plate ---- */
+      #title {
+        position: absolute; top: 20px; right: 22px;
+        text-align: right;
+        padding: 7px 12px 8px 16px;
+        border-right: 3px solid var(--gold);
+        filter: drop-shadow(0 2px 6px rgba(40, 16, 12, 0.45));
+      }
+      #title .np {
+        display: block;
+        font-family: "Noto Sans Devanagari", "Noto Sans", sans-serif;
+        font-size: 21px; font-weight: 800; letter-spacing: 0.01em;
+        color: #fff3d8; line-height: 1.1;
+      }
+      #title .en {
+        display: block;
+        font-size: 10.5px; font-weight: 700; letter-spacing: 0.22em;
+        color: #ffdca0; text-transform: uppercase; margin-top: 3px;
+      }
+
+      /* ---- Controls hint: warm little keycaps ---- */
+      #hint {
+        position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%);
+        display: flex; flex-wrap: wrap; justify-content: center; align-items: center;
+        gap: 5px 10px;
+        max-width: min(92vw, 860px);
+        padding: 8px 18px;
+        background: rgba(42, 22, 24, 0.72);
+        border: 1.5px solid rgba(255, 196, 90, 0.45);
+        border-radius: 999px;
+        box-shadow: 0 5px 16px rgba(40, 16, 12, 0.32);
+        font-size: 12.5px; font-weight: 600; color: #f7dfb6;
+        white-space: nowrap;
+      }
+      #hint kbd {
+        display: inline-block;
+        font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+        font-size: 11px; font-weight: 700; line-height: 1;
+        padding: 4px 6px; margin-right: 4px;
+        color: var(--ink);
+        background: linear-gradient(180deg, #ffe7b5, #f0bd72);
+        border: 1.5px solid var(--ink);
+        border-bottom-width: 2.5px;
+        border-radius: 6px;
+        text-shadow: none;
+      }
+      #hint .sep { opacity: 0.4; }
+      #hint .restart { color: #ffd48a; }
+
+      /* ---- Loading scrim ---- */
+      #loading {
+        position: absolute; inset: 0;
+        display: grid; place-items: center;
+        background:
+          radial-gradient(ellipse at 50% 62%, rgba(255, 202, 132, 0.92), rgba(190, 104, 78, 0.96));
+        color: var(--deep);
+        font-size: 15px; font-weight: 700; letter-spacing: 0.16em;
+        text-transform: uppercase; text-shadow: none;
+        transition: opacity 0.5s ease;
+      }
+      #loading span {
+        padding: 12px 22px;
+        background: rgba(255, 240, 210, 0.82);
+        border: 2px solid var(--ink);
+        border-radius: 12px;
+        box-shadow: 0 5px 0 rgba(42, 27, 36, 0.35);
+      }
+      #loading.gone { opacity: 0; pointer-events: none; }
+
+      @media (max-width: 720px) {
+        #title { display: none; }
+        #hint { border-radius: 16px; white-space: normal; font-size: 11.5px; }
+      }
+    </style>
+  </head>
+  <body>
+    <canvas id="game"></canvas>
+    <div id="hud">
+      <div id="counter">
+        <div>
+          <span class="label">ममो · स्टिमर</span>
+          <div id="steamers"><span>5</span> / 5 <small>steamers</small></div>
+        </div>
+      </div>
+      <div id="title">
+        <span class="np">ममो एक्सप्रेस</span>
+        <span class="en">Momo Express · Kathmandu</span>
+      </div>
+      <div id="hint">
+        <span><kbd>W</kbd><kbd>↑</kbd>throttle</span>
+        <span class="sep">·</span>
+        <span><kbd>S</kbd><kbd>↓</kbd>brake / reverse</span>
+        <span class="sep">·</span>
+        <span><kbd>A</kbd><kbd>D</kbd><kbd>←</kbd><kbd>→</kbd>steer</span>
+        <span class="sep">·</span>
+        <span><kbd>Space</kbd>handbrake</span>
+        <span class="sep">·</span>
+        <span class="restart"><kbd>R</kbd>reset ride</span>
+      </div>
+      <div id="loading"><span>Steaming the momos…</span></div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
