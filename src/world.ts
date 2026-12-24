@@ -12,6 +12,56 @@ export interface GroundHit {
   normal: THREE.Vector3;
 }
 
+interface FadeMaterial {
+  mesh: THREE.Mesh;
+  material: THREE.Material;
+  baseTransparent: boolean;
+  baseDepthWrite: boolean;
+  baseOpacity: number;
+  baseRenderOrder: number;
+}
+
+interface FadeTarget {
+  root: THREE.Object3D;
+  box: THREE.Box3;
+  materials: FadeMaterial[];
+  outlines: THREE.Mesh[];
+  opacity: number;
+  outlineVisible: boolean;
+}
+
+const CAMERA_QUERY_FLAGS =
+  RAPIER.QueryFilterFlags.EXCLUDE_DYNAMIC | RAPIER.QueryFilterFlags.EXCLUDE_KINEMATIC;
+const IDENTITY_ROT = { x: 0, y: 0, z: 0, w: 1 };
+
+// Segment vs. axis-aligned box (slab test). Used to tell which buildings sit
+// between the scooter and the camera so they can be faded.
+function segmentHitsBox(a: THREE.Vector3, b: THREE.Vector3, box: THREE.Box3): boolean {
+  let tMin = 0;
+  let tMax = 1;
+  for (const axis of ['x', 'y', 'z'] as const) {
+    const start = a[axis];
+    const delta = b[axis] - start;
+    const lo = box.min[axis];
+    const hi = box.max[axis];
+    if (Math.abs(delta) < 1e-8) {
+      if (start < lo || start > hi) return false;
+      continue;
+    }
+    let t1 = (lo - start) / delta;
+    let t2 = (hi - start) / delta;
+    if (t1 > t2) {
+      const tmp = t1;
+      t1 = t2;
+      t2 = tmp;
+    }
+    tMin = Math.max(tMin, t1);
+    tMax = Math.min(tMax, t2);
+    if (tMin > tMax) return false;
+  }
+  return true;
+}
+
 interface RampSpec {
   x: number;
   z: number;
@@ -58,6 +108,8 @@ export class GameWorld {
   readonly ready: Promise<void>;
   private readonly sun: THREE.DirectionalLight;
   private readonly street: Street;
+  private readonly fadeTargets: FadeTarget[] = [];
+  private cameraBall: RAPIER.Ball | null = null;
 
   constructor(private physics: RAPIER.World) {
     const W = CONFIG.world;
@@ -198,7 +250,163 @@ export class GameWorld {
     this.fixedCuboid(t / 2, h / 2, span / 2, -(half + t / 2), h / 2, 0);
 
     this.street = new Street(this.scene, this.physics);
-    this.ready = this.street.ready;
+    this.collectFadeTargets();
+    this.ready = this.street.ready.then(() => {
+      // Late-loaded actors (the parked van) also become fade targets.
+      this.collectFadeTargets();
+    });
+  }
+
+  // Sweep a ball from the scooter's head toward the wanted camera position
+  // against fixed world colliders only. Returns the unobstructed distance.
+  castCamera(from: THREE.Vector3, to: THREE.Vector3, radius: number): { distance: number; hit: boolean } {
+    const dx = to.x - from.x;
+    const dy = to.y - from.y;
+    const dz = to.z - from.z;
+    const len = Math.hypot(dx, dy, dz);
+    if (len < 1e-5) return { distance: 0, hit: false };
+    const inv = 1 / len;
+    const ball = (this.cameraBall ??= new RAPIER.Ball(radius));
+    const hit = this.physics.castShape(
+      { x: from.x, y: from.y, z: from.z },
+      IDENTITY_ROT,
+      { x: dx * inv, y: dy * inv, z: dz * inv },
+      ball,
+      0,
+      len,
+      false,
+      CAMERA_QUERY_FLAGS,
+    );
+    if (!hit) return { distance: len, hit: false };
+    return { distance: Math.min(len, Math.max(0, hit.time_of_impact)), hit: true };
+  }
+
+  // Solid-world overlap test at a point (used to prove the camera never ends
+  // a frame inside a wall).
+  pointInsideFixed(point: THREE.Vector3, radius = 0.04): boolean {
+    let inside = false;
+    const ball = new RAPIER.Ball(radius);
+    this.physics.intersectionsWithShape(
+      { x: point.x, y: point.y, z: point.z },
+      IDENTITY_ROT,
+      ball,
+      () => {
+        inside = true;
+        return false;
+      },
+      CAMERA_QUERY_FLAGS,
+    );
+    return inside;
+  }
+
+  // Fade any building crossed by the scooter-to-camera line of sight.
+  updateFades(from: THREE.Vector3, cameraPos: THREE.Vector3, dt: number): void {
+    const C = CONFIG.camera;
+    const k = dt > 0 ? 1 - Math.exp(-C.fadeSmooth * dt) : 1;
+    for (const target of this.fadeTargets) {
+      const blocking =
+        segmentHitsBox(from, cameraPos, target.box) ||
+        target.box.containsPoint(cameraPos);
+      const goal = blocking ? C.fadeOpacity : 1;
+      target.opacity += (goal - target.opacity) * k;
+      if (Math.abs(target.opacity - goal) < 0.004) target.opacity = goal;
+      const fading = target.opacity < 0.995;
+      for (const entry of target.materials) {
+        const material = entry.material;
+        if (fading) {
+          material.transparent = true;
+          material.opacity = entry.baseOpacity * target.opacity;
+          material.depthWrite = false;
+          entry.mesh.renderOrder = 2;
+        } else {
+          material.transparent = entry.baseTransparent;
+          material.opacity = entry.baseOpacity;
+          material.depthWrite = entry.baseDepthWrite;
+          entry.mesh.renderOrder = entry.baseRenderOrder;
+        }
+      }
+      const outlineVisible = target.opacity > 0.72;
+      if (target.outlineVisible !== outlineVisible) {
+        target.outlineVisible = outlineVisible;
+        for (const o of target.outlines) o.visible = outlineVisible;
+      }
+    }
+  }
+
+  private collectFadeTargets(): void {
+    const isFadeRoot = (name: string): boolean =>
+      name.startsWith('house_') ||
+      name.startsWith('backdrop_') ||
+      name === 'stupa' ||
+      name === 'pagoda_temple' ||
+      name === 'street_gate' ||
+      name === 'tea_stall' ||
+      name === 'parked_van';
+    this.scene.updateMatrixWorld(true);
+    const added: THREE.Object3D[] = [];
+    this.scene.traverse((obj) => {
+      if (!isFadeRoot(obj.name)) return;
+      if (this.fadeTargets.some((t) => t.root === obj)) return;
+      added.push(obj);
+    });
+    for (const root of added) this.fadeTargets.push(this.makeFadeTarget(root));
+  }
+
+  private makeFadeTarget(root: THREE.Object3D): FadeTarget {
+    const box = new THREE.Box3().setFromObject(root);
+    // Shrink slightly so roof/awnings that overhang the street don't fade a
+    // house while merely riding along its pavement.
+    box.expandByScalar(-0.3);
+    const materials: FadeMaterial[] = [];
+    const outlines: THREE.Mesh[] = [];
+    const cloned = new Map<THREE.Material, THREE.Material>();
+    const cloneForFade = (source: THREE.Material): THREE.Material => {
+      let mat = cloned.get(source);
+      if (!mat) {
+        mat = source.clone();
+        cloned.set(source, mat);
+      }
+      return mat;
+    };
+    root.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      if ((obj as THREE.Mesh & { isSkinnedMesh?: boolean }).isSkinnedMesh) return;
+      const mat = mesh.material;
+      if (!mat) return;
+      if (Array.isArray(mat)) {
+        const mapped = mat.map((m) => (m.type === 'ShaderMaterial' ? m : cloneForFade(m)));
+        mesh.material = mapped;
+        mat.forEach((m, i) => {
+          if (m.type === 'ShaderMaterial') return;
+          materials.push({
+            mesh,
+            material: mapped[i],
+            baseTransparent: m.transparent,
+            baseDepthWrite: m.depthWrite,
+            baseOpacity: m.opacity,
+            baseRenderOrder: mesh.renderOrder,
+          });
+        });
+        return;
+      }
+      if (mat.type === 'ShaderMaterial' || mesh.name.endsWith('_outline')) {
+        outlines.push(mesh);
+        return;
+      }
+      if (mat.transparent) return;
+      const clonedMat = cloneForFade(mat);
+      mesh.material = clonedMat;
+      materials.push({
+        mesh,
+        material: clonedMat,
+        baseTransparent: mat.transparent,
+        baseDepthWrite: mat.depthWrite,
+        baseOpacity: mat.opacity,
+        baseRenderOrder: mesh.renderOrder,
+      });
+    });
+    return { root, box, materials, outlines, opacity: 1, outlineVisible: true };
   }
 
   // Downward ray against fixed geometry only (ground, ramps, walls, props).

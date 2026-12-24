@@ -26,7 +26,7 @@ export class Game {
     this.scene = this.stage.scene;
     this.scooter = new Scooter(this.physics, this.stage);
     this.stack = new SteamerStack(this.physics, this.scene, this.scooter);
-    this.follow = new FollowCamera(camera, this.scooter);
+    this.follow = new FollowCamera(camera, this.scooter, this.stage);
     this.hud = document.getElementById('steamers') as HTMLElement;
     this.updateHud(true);
   }
@@ -45,6 +45,7 @@ export class Game {
   // One fixed 60 Hz simulation step.
   fixedUpdate(dt: number): void {
     if (this.input.consumePressed('KeyR')) this.reset();
+    if (this.input.consumePressed('KeyC')) this.follow.cycleMode();
 
     this.scooter.update(dt, this.input.throttle, this.input.steer, this.input.brake);
     this.physics.step();

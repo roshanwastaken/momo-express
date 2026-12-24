@@ -122,11 +122,25 @@ export const CONFIG = {
 
   camera: {
     fov: 60,
-    distance: 7.5,
-    height: 3.4,
-    lookHeight: 1.35,
-    lookAhead: 2.0,
+    // C cycles through these views in order.
+    modes: {
+      chase: { distance: 7.5, height: 3.4, lookHeight: 1.35, lookAhead: 2.0, fov: 60, fovKick: 1.0, rollScale: 1.0 },
+      close: { distance: 4.3, height: 2.35, lookHeight: 1.2, lookAhead: 1.4, fov: 63, fovKick: 0.85, rollScale: 0.9 },
+      top: { distance: 7.0, height: 24, lookHeight: 0.5, lookAhead: 0, fov: 52, fovKick: 0.15, rollScale: 0.25 },
+    },
     positionSmooth: 5.5,
     targetSmooth: 8,
+    // Ball-swept collision from the scooter's head to the camera.
+    collisionRadius: 0.34,
+    collisionMargin: 0.06,
+    // Speed widens the lens a little; turns roll the horizon.
+    fovSpeedGain: 10,
+    fovSmooth: 4.5,
+    rollGain: 0.007, // radians per m/s^2 of lateral acceleration
+    rollMax: 0.085,
+    rollSmooth: 5.5,
+    // Buildings between camera and scooter fade back to an x-ray ghost.
+    fadeOpacity: 0.14,
+    fadeSmooth: 9,
   },
 };

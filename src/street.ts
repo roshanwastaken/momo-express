@@ -387,7 +387,8 @@ export class Street {
   ): void {
     const g = new THREE.Group();
     const W = z1 - z0;
-    g.position.set(side * xAbs, 0, (z0 + z1) / 2);
+    // xAbs is signed already: negative for the left row, positive for the right.
+    g.position.set(xAbs, 0, (z0 + z1) / 2);
     g.rotation.y = side === -1 ? Math.PI / 2 : -Math.PI / 2;
     g.name = `backdrop_${seed}`;
     this.scene.add(g);
@@ -414,6 +415,16 @@ export class Street {
       addBox(g, 0.9, 0.7, 0.9, toon(PALETTE.brickDark), -W * 0.25, H + 0.74, -D * 0.28, { outline: 0.028 });
     }
     batchStatic(g);
+    // Physics wall for the whole backdrop house volume.
+    addFixedCuboid(
+      this.physics,
+      D / 2,
+      H / 2 + 0.6,
+      W / 2 + 0.02,
+      xAbs + side * (D / 2),
+      H / 2,
+      (z0 + z1) / 2,
+    );
   }
 
   private buildStupaCourtyard(): void {
@@ -590,6 +601,7 @@ export class Street {
       g.name = `distant_block_${i}`;
       this.scene.add(g);
       addBox(g, w, h, d, mat, 0, h / 2, 0, { cast: false, receive: false });
+      addFixedCuboid(this.physics, w / 2, h / 2, d / 2, x, h / 2, z);
       // Ground-floor eave line and Newari window rows so distant houses read
       // as a lived-in Kathmandu skyline instead of plain blocks.
       addBox(g, w + 0.12, 0.16, d + 0.1, WOOD_DARK, 0, 3.05, 0, { cast: false, receive: false });
@@ -632,6 +644,7 @@ export class Street {
       receive: false,
     });
     addCylinder(far, 0.0, 0.5, 2.4, GOLD, 0, 9.5, 0, 8, { cast: false, receive: false });
+    addFixedCuboid(this.physics, 1.5, 3.75, 1.5, 23, 3.75, 47);
     batchStatic(far);
   }
 

@@ -31,6 +31,19 @@ async function boot(): Promise<void> {
       __momoView?: (pos: [number, number, number], look: [number, number, number], fov?: number) => string;
       __momoStats?: () => { calls: number; triangles: number; fps: number };
       __momoPerf?: () => { calls: number; triangles: number; geometries: number; textures: number };
+      __momoCam?: () => {
+        mode: string;
+        fov: number;
+        pos: number[];
+        look: number[];
+        anchor: number[];
+        roll: number;
+        insideWall: boolean;
+        desiredDist: number;
+        actualDist: number;
+        faded: Array<{ name: string; opacity: number }>;
+      };
+      __momoPointBlocked?: (x: number, y: number, z: number, r?: number) => boolean;
     };
     dev.__momo = game;
     dev.__momoReady = game.ready;
@@ -71,6 +84,44 @@ async function boot(): Promise<void> {
       renderer.info.autoReset = true;
       return r;
     };
+    dev.__momoCam = () => {
+      // Private runtime fields of the follow rig, inspected only in dev.
+      const g = game as unknown as {
+        follow: {
+          viewMode: string;
+          fov: number;
+          roll: number;
+          pos: THREE.Vector3;
+          look: THREE.Vector3;
+          anchor: THREE.Vector3;
+          desiredPos: THREE.Vector3;
+        };
+        stage: {
+          pointInsideFixed: (p: THREE.Vector3, r?: number) => boolean;
+          fadeTargets: Array<{ root: THREE.Object3D; opacity: number }>;
+        };
+      };
+      const f = g.follow;
+      return {
+        mode: f.viewMode,
+        fov: f.fov,
+        pos: f.pos.toArray(),
+        look: f.look.toArray(),
+        anchor: f.anchor.toArray(),
+        roll: f.roll,
+        insideWall: g.stage.pointInsideFixed(f.pos, 0.05),
+        desiredDist: f.desiredPos.distanceTo(f.anchor),
+        actualDist: f.pos.distanceTo(f.anchor),
+        faded: g.stage.fadeTargets
+          .filter((t) => t.opacity < 0.995)
+          .map((t) => ({ name: t.root.name, opacity: +t.opacity.toFixed(3) })),
+      };
+    };
+    dev.__momoPointBlocked = (x, y, z, r = 0.05) =>
+      (game as unknown as { stage: { pointInsideFixed: (p: THREE.Vector3, r?: number) => boolean } }).stage.pointInsideFixed(
+        new THREE.Vector3(x, y, z),
+        r,
+      );
     setInterval(() => {
       const now = performance.now();
       if (now > fpsT) fps = Math.round((frames * 1000) / (now - fpsT));

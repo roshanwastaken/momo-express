@@ -123,7 +123,7 @@ Open the page in a desktop browser. Wait for the "Steaming the momos…" scrim t
 disappear (GLBs are still loading before that).
 
 Controls: `W/↑` throttle · `S/↓` brake/reverse · `A/D` or `←/→` steer ·
-`Space` handbrake · `R` reset ride.
+`Space` handbrake · `C` cycle camera (chase / close / top) · `R` reset ride.
 
 Things to look at while testing:
 1. Chase camera at spawn: warm mountains over the pagoda, long shadows, brick and
@@ -149,19 +149,55 @@ __momo                      // Game instance
 await __momoReady           // resolves when actors/props have loaded
 __momoView(pos, look, fov)  // moves a temporary camera, renders, returns PNG data URL
 __momoPerf()                // { calls, triangles, geometries, textures }
+__momoCam()                 // camera mode, fov, roll, pos, insideWall, faded targets
+__momoPointBlocked(x,y,z,r) // true if a point overlaps a fixed collider
 __momo.reset()              // restart ride
 ```
 
+## Phase 2 — improvement pass (in progress)
+
+### Task 1 (complete): camera collision, fading, views, building colliders
+- **Camera collision (`src/camera.ts`, `src/world.ts`)**: each render, a Rapier
+  ball sweep (`castShape`, radius `0.34`) runs from an eye-height anchor on the
+  scooter to the lagged camera position against fixed colliders only
+  (`EXCLUDE_DYNAMIC | EXCLUDE_KINEMATIC`, so the scooter and cargo are ignored).
+  The camera position is hard-clamped inside the sweep hit, then eases back out
+  naturally through the position smoothing when the wall clears. Config in
+  `CONFIG.camera` (`collisionRadius`, `collisionMargin`, smoothing).
+- **Fade view-blocking buildings (`src/world.ts`)**: 23 named assemblies (10
+  frontage houses, 8 backdrop houses, stupa, pagoda, gate, tea stall, parked van)
+  are registered as fade targets after setup and again when async actors load.
+  Segment-vs-AABB tests against the camera line of sight fade crossed targets to
+  `0.14` opacity (cloned materials made transparent with `depthWrite: false`, ink
+  outlines hidden), then restore them on clear. `C` cycles `chase` → `close` →
+  `top` modes (also added to the keycap hint).
+- **Speed FOV + lean**: FOV widens from 60° to ~70° at top speed and returns to
+  base when stopped; lateral acceleration rolls the camera up to ~0.085 rad into
+  turns (scaled down in top view).
+- **Building colliders (`src/street.ts`)**: fixed the backdrop row placement bug
+  (`side * xAbs` mirrored the left row onto the right side), added fixed cuboids
+  for all 8 backdrop houses, all 13 distant roofscape blocks and the far stupa.
+  Every building now has a static collider; frontage collider coverage along the
+  full street sampled at 0.5 m intervals with zero gaps. Driving full throttle
+  into the right-row wall stops at the collider face (x = 6.65).
+- **Verified**: `npm run build` clean; headless checks show collision clamped
+  camera from 7.74 m desired to 1.09 m with `insideWall: false`, eased out
+  1.09 → 3.39 → 5.89 → 7.50 → 7.74 m, house faded to 0.14 and restored to
+  opaque with outlines visible after reset; `__momoCam()` modes
+  chase/close/top confirmed; FOV 60 → 69.95° at 13 m/s → 60° stopped; roll
+  0.073 rad during a left turn. Screenshots reviewed
+  (`/tmp/opencode/shots/t1_chase.png`, `t1_close.png`, `t1_top.png`,
+  `t1_fade_before.png`, `t1_fade.png`). Perf: ~1,961 draw calls, ~221k tris.
+
 ## Known limits / notes
 - Phase 1 is one street only; the wider city, districts, traffic and cutscenes are
-  intentionally not started.
+  intentionally not started (Phase 2 expands the map in Task 3).
 - FPS shown by `__momoStats()` depends on `requestAnimationFrame`; in throttled
   background tabs it reports ~1 and should be ignored.
 - `addOutline` thickness is local-space; GLB actors and animals have no ink outline
   to avoid scale artifacts.
-- No git repository was initialised or committed in this phase (per the earlier
-  "do it locally first, git later" note). Everything is saved in the working tree
-  ready for a first commit when you want it.
+- A local git repository was initialized after Phase 1 and the art pass was
+  committed as baseline `fad8295`. Phase 2 work is committed after each task.
 
 ## Next phases (not started)
 - Phase 2+: more streets / city districts, reuse of the Phase 1 kit (houses,
