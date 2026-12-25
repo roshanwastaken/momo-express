@@ -1,6 +1,40 @@
-node_modules
-dist
-.vite
-*.local
-.DS_Store
+# Dependencies
+node_modules/
+
+# Build output and caches
+dist/
+.vite/
+*.tsbuildinfo
+coverage/
+
+# Environment / secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Private notes and local data
 private/
+
+# Local agent / editor files
+.opencode/
+.claude/
+.codex/
+.gemini/
+.cursor/
+.aider*
+.continue/
+.windsurf/
+.agents/
+AGENTS.local.md
+CLAUDE.local.md
+*.local
+
+# OS / editor / logs
+.DS_Store
+Thumbs.db
+*.log
+npm-debug.log*
+.idea/
+.vscode/
