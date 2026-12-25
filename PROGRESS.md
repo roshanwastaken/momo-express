@@ -185,9 +185,8 @@ __momo.reset()              // restart ride
   1.09 → 3.39 → 5.89 → 7.50 → 7.74 m, house faded to 0.14 and restored to
   opaque with outlines visible after reset; `__momoCam()` modes
   chase/close/top confirmed; FOV 60 → 69.95° at 13 m/s → 60° stopped; roll
-  0.073 rad during a left turn. Screenshots reviewed
-  (`/tmp/opencode/shots/t1_chase.png`, `t1_close.png`, `t1_top.png`,
-  `t1_fade_before.png`, `t1_fade.png`). Perf: ~1,961 draw calls, ~221k tris.
+  0.073 rad during a left turn. Screenshots reviewed for chase, close, top,
+  occlusion fade and fade-before states. Perf: ~1,961 draw calls, ~221k tris.
 
 ### Task 2 (complete): light flicker root cause and fix
 - **Root cause (z-fighting, not lighting/shadow/bloom)**: `addShopFront()` in
@@ -208,14 +207,43 @@ __momo.reset()              // restart ride
   materials (`PANE_LIT`, `PANE_LIT_DIM`, `PANE_DARK`); bulbs/flames use HDR
   unlit glow materials. Emissive intensity is static (no per-frame flicker).
 - **Verified**: `npm run build` clean. Before/after screenshots from the same
-  oblique and down-street cameras (`/tmp/opencode/shots/zf_oblique.png` →
-  `zf_oblique_after.png`, `zf_street.png` → `zf_street_after.png`) show the
-  hatching completely gone. Drove full-throttle past the left-row shop
-  (momo/handicrafts/books) and right-row pharmacy/tailors/shoes/snacks twice
-  each in the real fixed-step loop (~13 m/s, 5/5 steamers, camera outside
-  walls); review shots `t2_left*_f*.png`, `t2_drive*_f*.png` are clean. Re-ran
-  the coplanar audit: zero visible emissive plane conflicts remain (only hidden
-  box undersides/back faces).
+  oblique and down-street cameras show the hatching completely gone. Drove
+  full-throttle past the left-row shop (momo/handicrafts/books) and right-row
+  pharmacy/tailors/shoes/snacks twice each in the real fixed-step loop (~13 m/s,
+  5/5 steamers, camera outside walls); review frames are clean. Re-ran the
+  coplanar audit: zero visible emissive plane conflicts remain (only hidden box
+  undersides/back faces).
+
+## Open-source preparation (docs/tooling only — no gameplay changes)
+- **Licence and credits**: added MIT `LICENSE` (copyright `roshanwastaken`);
+  added `CREDITS.md` covering every asset pack, font, sound, runtime/build
+  library and reference skill with source and licence, plus
+  `THIRD_PARTY_LICENSES.md`; added the upstream MIT `LICENSE` for the
+  cinematic-scenes skill and corrected `public/assets/quaternius/LICENSES.md`
+  to list only the CC0 packs actually included.
+- **Contributor docs**: added `AGENTS.md` (commands, folder map, tuning
+  locations, how to add buildings/characters/sound/missions, art rules, 60 FPS
+  target, test hooks and don't rules), `CONTRIBUTING.md`, and a full `README.md`
+  with screenshot, controls, setup and four example agent prompts. README uses
+  only the public tagline and spoiler-free descriptions.
+- **Repo hygiene**: expanded `.gitignore` for env files, local agent folders,
+  logs, caches and private notes; added `.github/workflows/build.yml` running
+  `npm ci` + `npm run build` on pushes and pull requests; added
+  `docs/screenshot.jpg`; added `license` and Vite's Node `engines` range to
+  `package.json`/lockfile.
+- **Safety scan**: no API keys, tokens, `.env*` files or private story files
+  were found in the working tree or git history. A local absolute path in
+  `PROGRESS.md` was removed, and local git history was rewritten so it no
+  longer appears in older commits. `private/` is ignored and untracked.
+- **Verified from a fresh clone** (no `node_modules`, `dist` or `private/`):
+  `npm install` (25 packages, 0 vulnerabilities), `npm run dev` (page reached
+  ready state, no console errors, HUD showed 5/5 steamers; `__momoPerf()`
+  reported 1,910 draw calls / 214,729 triangles, camera mode `chase`,
+  `insideWall: false`), `npm run build` (clean; no `.map` files, no dev hooks
+  in production bundle), and `npm ci` + `npm run build`. `npm run build` still
+  shows the pre-existing >500 kB chunk-size warning for the Three.js bundle.
+- **Not verified**: the GitHub Actions workflow has not yet executed on
+  GitHub, and `npm run preview` was not separately exercised.
 
 ## Known limits / notes
 - Phase 1 is one street only; the wider city, districts, traffic and cutscenes are
@@ -225,7 +253,7 @@ __momo.reset()              // restart ride
 - `addOutline` thickness is local-space; GLB actors and animals have no ink outline
   to avoid scale artifacts.
 - A local git repository was initialized after Phase 1 and the art pass was
-  committed as baseline `fad8295`. Phase 2 work is committed after each task.
+  committed as the baseline. Phase 2 work is committed after each task.
 
 ## Next phases (not started)
 - Phase 2+: more streets / city districts, reuse of the Phase 1 kit (houses,
