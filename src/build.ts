@@ -1,7 +1,30 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { addOutline } from './palette';
+import { addOutline, toonGradient } from './palette';
 import { RAPIER } from './physics';
+
+// Shared vertex-coloured cel material: batchStatic folds every plain,
+// untextured, non-emissive toon colour into one draw call.
+const vertexToon = new THREE.MeshToonMaterial({
+  color: 0xffffff,
+  vertexColors: true,
+  gradientMap: toonGradient,
+});
+const vertexToonDouble = new THREE.MeshToonMaterial({
+  color: 0xffffff,
+  vertexColors: true,
+  gradientMap: toonGradient,
+  side: THREE.DoubleSide,
+});
+
+function vertexToonFor(mat: THREE.Material): THREE.MeshToonMaterial | null {
+  const m = mat as THREE.MeshToonMaterial;
+  if (m.type !== 'MeshToonMaterial' || m.map || m.transparent || m.vertexColors) return null;
+  if (m.opacity < 1 || m.alphaTest > 0 || m.emissive.getHex() !== 0) return null;
+  if (m.side === THREE.FrontSide) return vertexToon;
+  if (m.side === THREE.DoubleSide) return vertexToonDouble;
+  return null;
+}
 
 export interface MeshOpts {
   cast?: boolean;
@@ -98,6 +121,10 @@ export interface MergedBox {
   rotZ?: number;
 }
 
+export function isSharedBatchMaterial(mat: THREE.Material): boolean {
+  return mat === vertexToon || mat === vertexToonDouble;
+}
+
 // Many small trim pieces as one draw call.
 export function mergedBoxGeometry(parts: MergedBox[]): THREE.BufferGeometry {
   const geos: THREE.BufferGeometry[] = [];
@@ -148,13 +175,18 @@ export function batchStatic(root: THREE.Object3D): number {
     material: THREE.Material;
     cast: boolean;
     receive: boolean;
-    renderOrder: number;
     parts: THREE.BufferGeometry[];
   }
   const buckets = new Map<string, Bucket>();
   const rel = new THREE.Matrix4();
 
-  const addPart = (mesh: THREE.Mesh, source: THREE.BufferGeometry, material: THREE.Material, cast: boolean, receive: boolean) => {
+  const addPart = (
+    mesh: THREE.Mesh,
+    source: THREE.BufferGeometry,
+    material: THREE.Material,
+    cast: boolean,
+    receive: boolean,
+  ) => {
     rel.multiplyMatrices(inv, mesh.matrixWorld);
     const g = source.index ? source.toNonIndexed() : source.clone();
     for (const name of Object.keys(g.attributes)) {
@@ -164,12 +196,27 @@ export function batchStatic(root: THREE.Object3D): number {
     if (!g.getAttribute('uv')) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(count * 2), 2));
     g.morphAttributes = {};
     g.applyMatrix4(rel);
-    const key = `${material.uuid}|${cast ? 1 : 0}|${receive ? 1 : 0}|${mesh.renderOrder}`;
+    const vmat = vertexToonFor(material);
+    const target = vmat ?? material;
+    if (vmat) {
+      const c = (material as THREE.MeshToonMaterial).color;
+      const colors = new Float32Array(count * 3);
+      for (let i = 0; i < count; i++) {
+        colors[i * 3] = c.r;
+        colors[i * 3 + 1] = c.g;
+        colors[i * 3 + 2] = c.b;
+      }
+      g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    }
+    // Casting stays in its own bucket so decorative panels and glow strips do
+    // not start filling the shadow map; receiving merges either way.
+    const key = `${target.uuid}|${cast ? 1 : 0}`;
     let b = buckets.get(key);
     if (!b) {
-      b = { material, cast, receive, renderOrder: mesh.renderOrder, parts: [] };
+      b = { material: target, cast, receive: false, parts: [] };
       buckets.set(key, b);
     }
+    b.receive = b.receive || receive;
     b.parts.push(g);
   };
 
@@ -189,7 +236,6 @@ export function batchStatic(root: THREE.Object3D): number {
     const mesh = new THREE.Mesh(merged, b.material);
     mesh.castShadow = b.cast;
     mesh.receiveShadow = b.receive;
-    mesh.renderOrder = b.renderOrder;
     mesh.name = `batch_${b.material.name || b.material.type}`;
     root.add(mesh);
   }

@@ -156,6 +156,35 @@ export class LifeSystem {
     }
   }
 
+  dispose(): void {
+    for (const f of this.flags) f.mesh.removeFromParent();
+    this.flags.length = 0;
+    for (const s of this.steam) {
+      s.sprite.removeFromParent();
+      (s.sprite.material as THREE.SpriteMaterial).dispose();
+    }
+    this.steam.length = 0;
+    const birdGeos = new Set<THREE.BufferGeometry>();
+    const birdMats = new Set<THREE.Material>();
+    for (const b of this.birds) {
+      b.group.removeFromParent();
+      birdGeos.add(b.wingL.geometry);
+      birdMats.add(b.wingL.material as THREE.Material);
+    }
+    for (const g of birdGeos) g.dispose();
+    for (const m of birdMats) m.dispose();
+    this.birds.length = 0;
+    const petalMats = new Set<THREE.Material>();
+    for (const p of this.petals) {
+      p.sprite.removeFromParent();
+      petalMats.add(p.sprite.material as THREE.Material);
+    }
+    for (const m of petalMats) m.dispose();
+    this.petals.length = 0;
+    for (const m of this.mixers) m.stopAllAction();
+    this.mixers.length = 0;
+  }
+
   update(dt: number, time: number): void {
     for (const m of this.mixers) m.update(dt);
 
@@ -219,6 +248,10 @@ const flagGeo = (() => {
   g.computeVertexNormals();
   return g;
 })();
+
+export function isSharedLifeGeometry(geo: THREE.BufferGeometry): boolean {
+  return geo === flagGeo;
+}
 
 const FLAG_COLORS = [
   PALETTE.clothBlue,

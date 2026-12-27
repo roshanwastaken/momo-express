@@ -269,6 +269,11 @@ export function steelTexture(): THREE.CanvasTexture {
   });
 }
 
+export function isCachedTexture(tex: THREE.Texture): boolean {
+  for (const t of rawCache.values()) if (t === tex) return true;
+  return false;
+}
+
 // Painted signboard: Devanagari headline with an optional Latin subline.
 export function signTexture(
   text: string,

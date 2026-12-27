@@ -1,0 +1,69 @@
+{
+  "menu": [
+    "Aaja ko momo, aaja nai sakiyo!",
+    "Steam high, tension low — Momo Express ma swagat cha.",
+    "Bhok lagyo? Helmet lagau, throttle thich, momo lya."
+  ],
+  "loading": [
+    "Steamer taat hudai cha...",
+    "Achar ready hudai cha..."
+  ],
+  "taunt": [
+    "Race karega? Pehle apna momo sambhal nepali"
+  ],
+  "crash": [
+    "Aiyo! Wall le momo khayena ni.",
+    "Scooter le brake maanena, momo le manayo.",
+    "Gadi chalauna aaudaina ki bhai?"
+  ],
+  "fall": [
+    "Momo haru udyo, aafu pani udyo!",
+    "Steamer roll garyo, prestige ni roll garyo.",
+    "Utha utha, {time} second ko izzat baki cha."
+  ],
+  "kick": [
+    "Laat paryo — {rival} ko momo ko ghamand gayo.",
+    "Yo ta Nepali style side mirror kick ho.",
+    "Kick ma power, steering ma zero."
+  ],
+  "horn": [
+    "Horn ko aawaj, momo ko bazaar!",
+    "Bip bip! Bato deu, bhok lagyo.",
+    "Horn bajauna matra aauney ho?"
+  ],
+  "momoThrow": [
+    "Momo missile fired!",
+    "Garam momo, direct target ma.",
+    "Eutaa momo udyo — paxi restock garna birsauna!"
+  ],
+  "hit": [
+    "Momo le momo lai bhagyo!",
+    "Direct hit — steamer ghatyo.",
+    "Ae! Yo ta cheating ho ni."
+  ],
+  "deliver": [
+    "Delivery successful — {points} points aayo!",
+    "Taat momo, khush customer.",
+    "Ek steamer kam, ek smile besi."
+  ],
+  "restock": [
+    "Shop bata naya steamers!",
+    "Restock complete — pheri ladai lai tayar.",
+    "Momo load bhayo, throttle thich!"
+  ],
+  "win": [
+    "Momo Express ko raja!",
+    "Sabai bhanda dherai momo — garv cha!",
+    "Victory! Aama le pani khushi hunuhuncha."
+  ],
+  "lose": [
+    "Aru le momo bechyo, aafu le heryo.",
+    "Aglo round ma revenge lina aau.",
+    "Haar bhayo — tara momo ta mitho thiyo."
+  ],
+  "draw": [
+    "Momo barabar, ladai barabar!",
+    "Draw! Kasle dherai momo khayo, tha bhayena.",
+    "Tie bhayo — pheri ek round?"
+  ]
+}

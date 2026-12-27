@@ -6,6 +6,7 @@ import { asphaltTexture, pavingTexture, woodTexture } from './textures';
 import { addMesh, addBox } from './build';
 import { createSky, createMountains } from './atmosphere';
 import { Street } from './street';
+import { disposeObjectTree } from './dispose';
 
 export interface GroundHit {
   y: number;
@@ -108,7 +109,7 @@ export class GameWorld {
   readonly ready: Promise<void>;
   private readonly sun: THREE.DirectionalLight;
   private readonly street: Street;
-  private readonly fadeTargets: FadeTarget[] = [];
+  readonly fadeTargets: FadeTarget[] = [];
   private cameraBall: RAPIER.Ball | null = null;
 
   constructor(private physics: RAPIER.World) {
@@ -238,16 +239,35 @@ export class GameWorld {
       physics.createCollider(desc);
     }
 
-    // Invisible perimeter walls keep the scooter in the block. The street
-    // houses, gate and temple provide the visible edge.
+    // Invisible perimeter walls for the main street block. The bazaar lane
+    // opens at the old north-east corner, so the north wall stops at the
+    // pagoda edge and the east wall stops where the bazaar square begins.
     const half = W.yardHalf;
     const t = W.barrierThickness;
     const h = W.barrierHeight;
     const span = 2 * (half + t);
-    this.fixedCuboid(span / 2, h / 2, t / 2, 0, h / 2, half + t / 2);
     this.fixedCuboid(span / 2, h / 2, t / 2, 0, h / 2, -(half + t / 2));
-    this.fixedCuboid(t / 2, h / 2, span / 2, half + t / 2, h / 2, 0);
     this.fixedCuboid(t / 2, h / 2, span / 2, -(half + t / 2), h / 2, 0);
+    const northEnd = 4.4; // right edge of the pagoda gap into the bazaar lane
+    const northMin = -half - t;
+    this.fixedCuboid(
+      (northEnd - northMin) / 2,
+      h / 2,
+      t / 2,
+      (northEnd + northMin) / 2,
+      h / 2,
+      half + t / 2,
+    );
+    const eastEnd = 16.0; // south edge of the bazaar square
+    const eastMin = -half - t;
+    this.fixedCuboid(
+      t / 2,
+      h / 2,
+      (eastEnd - eastMin) / 2,
+      half + t / 2,
+      h / 2,
+      (eastEnd + eastMin) / 2,
+    );
 
     this.street = new Street(this.scene, this.physics);
     this.collectFadeTargets();
@@ -341,6 +361,7 @@ export class GameWorld {
       name === 'pagoda_temple' ||
       name === 'street_gate' ||
       name === 'tea_stall' ||
+      name.startsWith('bazaar_stall_') ||
       name === 'parked_van';
     this.scene.updateMatrixWorld(true);
     const added: THREE.Object3D[] = [];
@@ -426,6 +447,15 @@ export class GameWorld {
     this.sun.position.set(focus.x + o.x, focus.y + o.y, focus.z + o.z);
     this.sun.target.position.copy(focus);
     this.street.update(dt, time);
+  }
+
+  dispose(): void {
+    this.street.dispose();
+    this.scene.updateMatrixWorld(true);
+    disposeObjectTree(this.scene);
+    this.street.life.dispose();
+    this.fadeTargets.length = 0;
+    this.scene.clear();
   }
 
   private fixedCuboid(hx: number, hy: number, hz: number, x: number, y: number, z: number): void {

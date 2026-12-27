@@ -25,6 +25,7 @@ import {
   TEA_STALL_POS,
 } from './props';
 import { LifeSystem } from './life';
+import { buildBazaar, type BazaarInfo } from './bazaar';
 import { instantiate, loadGltf, fitToHeight, lowerArms, playClip } from './assets';
 
 const rand = (seed: number): number => {
@@ -307,6 +308,8 @@ export class Street {
   ready: Promise<void>;
   private readonly scene: THREE.Scene;
   private readonly physics: RAPIER.World;
+  private readonly bazaar: BazaarInfo;
+  private disposed = false;
 
   constructor(scene: THREE.Scene, physics: RAPIER.World) {
     this.scene = scene;
@@ -324,8 +327,9 @@ export class Street {
       [-1, 14.4, 27.6, 13.8, 4.2, -12.55, 'brick', PALETTE.brickWarm],
       [1, -27.4, -16.2, 13.6, 4.2, 12.6, 'brick', PALETTE.brick],
       [1, -14.8, -4.4, 14.2, 4.0, 12.6, 'plaster', PALETTE.plasterOchre],
-      [1, 7.2, 17.4, 13.0, 4.0, 12.6, 'plaster', PALETTE.plasterCream],
-      [1, 18.2, 27.6, 13.6, 4.2, 12.55, 'plaster', PALETTE.plasterBlue],
+      [1, 7.2, 15.6, 13.0, 4.0, 12.6, 'plaster', PALETTE.plasterCream],
+      // The old right-row backdrop north of z=15.6 is replaced by the bazaar
+      // lane houses in src/bazaar.ts.
     ];
     for (let i = 0; i < backRow.length; i++) {
       const [side, z0, z1, H, D, xAbs, kind, color] = backRow[i];
@@ -335,6 +339,7 @@ export class Street {
     this.buildStupaCourtyard();
     buildStupa(scene, physics, this.life, 8.95, 1.0, 0.065);
     buildPagoda(scene, physics, this.life, -0.3, 31.6);
+    this.bazaar = buildBazaar(scene, physics, this.life);
 
     // Hero tea stall.
     const stall = buildTeaStall(scene, physics, this.life);
@@ -352,7 +357,7 @@ export class Street {
       [6.24, -15.9, 1.0, 5],
       [6.25, 6.55, 1.08, 6],
       [6.24, 16.95, 0.94, 7],
-      [6.22, 25.05, 1.0, 8],
+      [6.32, 24.15, 1.0, 8],
     ];
     for (const [x, z, s, seed] of planters) addPlanter(scene, x, z, seed, s);
 
@@ -371,7 +376,12 @@ export class Street {
   }
 
   update(dt: number, time: number): void {
+    if (this.disposed) return;
     this.life.update(dt, time);
+  }
+
+  dispose(): void {
+    this.disposed = true;
   }
 
   private addBackdropHouse(
@@ -581,17 +591,17 @@ export class Street {
     const blocks: Array<[number, number, number, number, number, number]> = [
       [-13, 42, 9, 7, 10.5, PALETTE.plasterCream],
       [-4.2, 45, 7.5, 6, 9.2, PALETTE.plasterRose],
-      [4.8, 42.5, 8, 7, 11.0, PALETTE.plasterOchre],
-      [13.2, 41, 9, 7, 10.0, PALETTE.plasterBlue],
+      [3.9, 44.6, 8, 7, 11.0, PALETTE.plasterOchre],
+      [13.6, 45.6, 9, 7, 10.6, PALETTE.plasterBlue],
       [-20, 50, 11, 8, 9.0, PALETTE.brickWarm],
       [-7.5, 54, 10, 8, 10.2, PALETTE.plasterOchre],
       [5.8, 56, 10, 8, 9.6, PALETTE.plasterRose],
-      [19.5, 52, 11, 8, 9.4, PALETTE.plasterCream],
+      [19.0, 53.2, 10.5, 8, 9.4, PALETTE.plasterCream],
       [-15, 64, 13, 9, 8.5, PALETTE.plasterBlue],
       [1.5, 68, 12, 9, 9.0, PALETTE.plasterOchre],
       [17, 65, 13, 9, 8.6, PALETTE.plasterRose],
       [-29, 58, 12, 9, 8.2, PALETTE.brick],
-      [30, 60, 12, 9, 8.4, PALETTE.plasterCream],
+      [31.2, 60, 12, 9, 8.4, PALETTE.plasterCream],
     ];
     for (let i = 0; i < blocks.length; i++) {
       const [x, z, w, d, h, color] = blocks[i];
@@ -658,6 +668,7 @@ export class Street {
       wrap.name = name;
       wrap.position.copy(pos);
       wrap.rotation.y = rotY;
+      if (this.disposed) return wrap;
       wrap.add(root);
       scene.add(wrap);
       return wrap;
@@ -673,6 +684,7 @@ export class Street {
       armR = 1.36,
     ): Promise<void> => {
       const gltf = await loadGltf(url);
+      if (this.disposed) return;
       const root = instantiate(gltf, { cast: true, receive: false });
       lowerArms(root, armL, armR, url.includes('/women/'));
       fitToHeight(root, height);
@@ -685,6 +697,7 @@ export class Street {
     jobs.push(
       (async () => {
         const gltf = await loadGltf('/assets/kenney/car-kit/van.glb');
+        if (this.disposed) return;
         const van = instantiate(gltf, { cast: true, receive: true });
         fitToHeight(van, 1.66);
         const wrap = new THREE.Group();
@@ -728,11 +741,12 @@ export class Street {
     jobs.push(
       (async () => {
         const gltf = await loadGltf('/assets/quaternius/animals/ShibaInu.glb');
+        if (this.disposed) return;
         const root = instantiate(gltf);
         fitToHeight(root, 0.56);
         const wrap = placeActor(root, new THREE.Vector3(-4.95, 0.03, -7.35), Math.PI / 2 + 0.45, 'street_dog');
         void wrap;
-        life.addMixer(playClip(root, gltf, 'Idle_2', { timeScale: 0.95 }));
+        if (!this.disposed) life.addMixer(playClip(root, gltf, 'Idle_2', { timeScale: 0.95 }));
       })(),
     );
 
@@ -779,10 +793,46 @@ export class Street {
     jobs.push(
       (async () => {
         const gltf = await loadGltf('/assets/quaternius/animals/Cow.glb');
+        if (this.disposed) return;
         const root = instantiate(gltf);
         fitToHeight(root, 1.36);
         placeActor(root, new THREE.Vector3(5.2, 0.03, 14.9), -1.05, 'street_cow');
-        life.addMixer(playClip(root, gltf, 'Idle', { timeScale: 0.62 }));
+        if (!this.disposed) life.addMixer(playClip(root, gltf, 'Idle', { timeScale: 0.62 }));
+      })(),
+    );
+
+    // Bazaar vendors and a hillside bull resting under the pipal tree.
+    const bazaar = this.bazaar.vendors;
+    jobs.push(
+      loadCharacter(
+        '/assets/quaternius/characters/men/Worker.glb',
+        1.7,
+        bazaar.veg.position,
+        bazaar.veg.rotY + 0.1,
+        'bazaar_veg_vendor',
+        1.3,
+        1.36,
+      ),
+    );
+    jobs.push(
+      loadCharacter(
+        '/assets/quaternius/characters/women/Adventurer.glb',
+        1.64,
+        bazaar.flowers.position,
+        bazaar.flowers.rotY - 0.1,
+        'bazaar_flower_vendor',
+        1.36,
+        1.36,
+      ),
+    );
+    jobs.push(
+      (async () => {
+        const gltf = await loadGltf('/assets/quaternius/animals/Bull.glb');
+        if (this.disposed) return;
+        const root = instantiate(gltf);
+        fitToHeight(root, 1.45);
+        placeActor(root, new THREE.Vector3(33.15, 0.03, 21.2), -0.95, 'bazaar_bull');
+        if (!this.disposed) life.addMixer(playClip(root, gltf, 'Idle_Headlow', { timeScale: 0.62 }));
       })(),
     );
 

@@ -2,12 +2,21 @@ import * as THREE from 'three';
 import { CONFIG } from './config';
 import { RAPIER } from './physics';
 import { toon } from './palette';
-import type { GameWorld } from './world';
+import type { BoundsRect, ScooterStage, SpawnPoint } from './stage';
 
 const UP = new THREE.Vector3(0, 1, 0);
 
 function moveToward(value: number, target: number, maxDelta: number): number {
   return value < target ? Math.min(value + maxDelta, target) : Math.max(value - maxDelta, target);
+}
+
+export type ScooterColors = typeof CONFIG.scooter.colors;
+
+export interface ScooterOptions {
+  spawn?: SpawnPoint;
+  bounds?: BoundsRect[];
+  colors?: Partial<ScooterColors>;
+  maxSpeedScale?: number;
 }
 
 export class Scooter {
@@ -18,6 +27,8 @@ export class Scooter {
   yaw = 0;
   speed = 0;
   grounded = true;
+  readonly spawn: SpawnPoint;
+  maxSpeedScale: number;
 
   // Per-step motion readouts consumed by the steamer stack.
   yawRate = 0;
@@ -27,6 +38,10 @@ export class Scooter {
   landingImpact = 0; // m/s vertical landing speed this step (0 if none)
 
   private velY = 0;
+  private knockX = 0;
+  private knockZ = 0;
+  private readonly bounds: BoundsRect[];
+  private readonly colors: ScooterColors;
   private readonly body: RAPIER.RigidBody;
   private readonly ray: RAPIER.Ray;
   private readonly forward0 = new THREE.Vector3();
@@ -37,13 +52,18 @@ export class Scooter {
   private readonly basis = new THREE.Matrix4();
   private readonly targetQuat = new THREE.Quaternion();
 
-  constructor(private physics: RAPIER.World, private stage: GameWorld) {
+  constructor(private physics: RAPIER.World, private stage: ScooterStage, opts: ScooterOptions = {}) {
+    const spawn = opts.spawn ?? CONFIG.scooter.spawn;
+    this.spawn = { x: spawn.x, y: spawn.y ?? 0, z: spawn.z, yaw: spawn.yaw };
+    this.bounds = opts.bounds ?? CONFIG.world.playBounds;
+    this.colors = { ...CONFIG.scooter.colors, ...(opts.colors ?? {}) };
+    this.maxSpeedScale = opts.maxSpeedScale ?? 1;
+
     this.buildMesh();
     this.stage.scene.add(this.mesh);
 
-    const spawn = CONFIG.scooter.spawn;
     this.body = physics.createRigidBody(
-      RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(spawn.x, spawn.y, spawn.z),
+      RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(this.spawn.x, this.spawn.y ?? 0, this.spawn.z),
     );
     this.addTrayColliders();
 
@@ -52,11 +72,13 @@ export class Scooter {
   }
 
   reset(): void {
-    const spawn = CONFIG.scooter.spawn;
-    this.position.set(spawn.x, spawn.y, spawn.z);
+    const spawn = this.spawn;
+    this.position.set(spawn.x, spawn.y ?? 0, spawn.z);
     this.yaw = spawn.yaw;
     this.speed = 0;
     this.velY = 0;
+    this.knockX = 0;
+    this.knockZ = 0;
     this.grounded = true;
     this.yawRate = 0;
     this.latAccel = 0;
@@ -75,10 +97,42 @@ export class Scooter {
     this.mesh.quaternion.copy(this.orientation);
   }
 
+  // Place the scooter on a waypoint (AI recovery / debug); keeps the current
+  // steamer stack untouched.
+  teleport(x: number, z: number, yaw: number): void {
+    this.position.set(x, 0, z);
+    this.yaw = yaw;
+    this.speed = 0;
+    this.velY = 0;
+    this.knockX = 0;
+    this.knockZ = 0;
+    this.grounded = true;
+    this.yawRate = 0;
+    this.latAccel = 0;
+    this.longAccel = 0;
+    this.velocity.set(0, 0, 0);
+    this.orientation.setFromAxisAngle(UP, yaw);
+    this.body.setTranslation(this.position, true);
+    this.body.setRotation(this.orientation, true);
+    this.body.setNextKinematicTranslation(this.position);
+    this.body.setNextKinematicRotation(this.orientation);
+    this.mesh.position.copy(this.position);
+    this.mesh.quaternion.copy(this.orientation);
+  }
+
+  // Shove the scooter sideways/forward without touching its throttle; used by
+  // kicks and heavy crashes. Direction need not be normalised.
+  applyKnock(dx: number, dz: number, impulse: number): void {
+    const K = CONFIG.scooter;
+    this.knockX = THREE.MathUtils.clamp(this.knockX + dx * impulse, -K.maxKnockSpeed, K.maxKnockSpeed);
+    this.knockZ = THREE.MathUtils.clamp(this.knockZ + dz * impulse, -K.maxKnockSpeed, K.maxKnockSpeed);
+  }
+
   update(dt: number, throttle: number, steer: number, brake: boolean): void {
     const S = CONFIG.scooter;
-    const limit = CONFIG.world.yardHalf - S.chaseRadius;
+    const bounds = this.bounds;
     const speedBefore = this.speed;
+    const maxSpeed = S.maxSpeed * this.maxSpeedScale;
     this.joltForward = 0;
     this.landingImpact = 0;
 
@@ -87,10 +141,10 @@ export class Scooter {
       this.speed = moveToward(this.speed, 0, S.handbrakeDecel * dt);
     } else if (throttle > 0) {
       if (this.speed < 0) this.speed = moveToward(this.speed, 0, S.brakeDecel * dt);
-      else this.speed = Math.min(S.maxSpeed, this.speed + S.accel * dt);
+      else this.speed = Math.min(maxSpeed, this.speed + S.accel * throttle * dt);
     } else if (throttle < 0) {
       if (this.speed > 0) this.speed = moveToward(this.speed, 0, S.brakeDecel * dt);
-      else this.speed = Math.max(-S.reverseMaxSpeed, this.speed - S.reverseAccel * dt);
+      else this.speed = Math.max(-S.reverseMaxSpeed, this.speed - S.reverseAccel * -throttle * dt);
     } else {
       this.speed = moveToward(this.speed, 0, S.coastDecel * dt);
     }
@@ -98,7 +152,7 @@ export class Scooter {
     // --- steering: scaled by speed, softer at top speed, flipped in reverse ---
     const speedFactor = Math.min(Math.abs(this.speed) / S.steerFullSpeed, 1);
     const fastBlend = THREE.MathUtils.clamp(
-      (Math.abs(this.speed) - S.highSpeedSteerStart) / (S.maxSpeed - S.highSpeedSteerStart),
+      (Math.abs(this.speed) - S.highSpeedSteerStart) / Math.max(0.01, maxSpeed - S.highSpeedSteerStart),
       0,
       1,
     );
@@ -110,18 +164,49 @@ export class Scooter {
     this.basisZ.set(0, 0, 1).applyQuaternion(this.orientation);
     if (this.grounded) this.speed -= S.airGravity * this.basisZ.y * S.slopeSlowdown * dt;
 
-    // --- horizontal move + perimeter wall crash ---
+    // --- horizontal move + play-area edge crash ---
     this.forward0.set(Math.sin(newYaw), 0, Math.cos(newYaw));
-    let nx = this.position.x + this.forward0.x * this.speed * dt;
-    let nz = this.position.z + this.forward0.z * this.speed * dt;
+    let nx = this.position.x + (this.forward0.x * this.speed + this.knockX) * dt;
+    let nz = this.position.z + (this.forward0.z * this.speed + this.knockZ) * dt;
+    const knockDecay = Math.exp(-S.knockDamping * dt);
+    this.knockX *= knockDecay;
+    this.knockZ *= knockDecay;
 
     let hitWall = false;
-    if (nx > limit) { nx = limit; hitWall = true; } else if (nx < -limit) { nx = -limit; hitWall = true; }
-    if (nz > limit) { nz = limit; hitWall = true; } else if (nz < -limit) { nz = -limit; hitWall = true; }
+    let inside = false;
+    for (const b of bounds) {
+      if (nx >= b.minX && nx <= b.maxX && nz >= b.minZ && nz <= b.maxZ) {
+        inside = true;
+        break;
+      }
+    }
+    if (!inside) {
+      // Project onto the nearest allowed rectangle so the edge of a lane or
+      // square slides naturally instead of sticking.
+      let bestDist = Infinity;
+      let cx = nx;
+      let cz = nz;
+      for (const b of bounds) {
+        const px = Math.min(Math.max(nx, b.minX), b.maxX);
+        const pz = Math.min(Math.max(nz, b.minZ), b.maxZ);
+        const d = (px - nx) * (px - nx) + (pz - nz) * (pz - nz);
+        if (d < bestDist) {
+          bestDist = d;
+          cx = px;
+          cz = pz;
+        }
+      }
+      nx = cx;
+      nz = cz;
+      hitWall = true;
+    }
     if (hitWall) {
       const before = this.speed;
+      const hitSpeed = Math.hypot(this.knockX, this.knockZ);
       this.speed = Math.abs(this.speed) < 0.6 ? 0 : -this.speed * S.wallBounce;
-      this.joltForward = before - this.speed;
+      this.joltForward = Math.max(Math.abs(before - this.speed), hitSpeed);
+      this.knockX *= 0.2;
+      this.knockZ *= 0.2;
     }
 
     // --- ground probe ---
@@ -201,9 +286,13 @@ export class Scooter {
     this.longAccel = (this.speed - speedBefore) / dt;
     if (this.grounded) {
       this.forwardWorld.set(0, 0, 1).applyQuaternion(this.orientation);
-      this.velocity.copy(this.forwardWorld).multiplyScalar(this.speed);
+      this.velocity.set(
+        this.forwardWorld.x * this.speed + this.knockX,
+        this.forwardWorld.y * this.speed,
+        this.forwardWorld.z * this.speed + this.knockZ,
+      );
     } else {
-      this.velocity.set(this.forward0.x * this.speed, this.velY, this.forward0.z * this.speed);
+      this.velocity.set(this.forward0.x * this.speed + this.knockX, this.velY, this.forward0.z * this.speed + this.knockZ);
     }
 
     // --- drive the kinematic tray + visuals ---
@@ -211,6 +300,22 @@ export class Scooter {
     this.body.setNextKinematicRotation(this.orientation);
     this.mesh.position.copy(this.position);
     this.mesh.quaternion.copy(this.orientation);
+  }
+
+  // Tray mount point in world space (where the steamer tower starts).
+  trayMountPoint(out: THREE.Vector3): THREE.Vector3 {
+    const tray = CONFIG.scooter.tray;
+    out.set(0, tray.floorTopY, tray.centerZ).applyQuaternion(this.orientation).add(this.position);
+    return out;
+  }
+
+  dispose(): void {
+    this.mesh.removeFromParent();
+    this.mesh.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (mesh.isMesh) mesh.geometry.dispose();
+    });
+    this.physics.removeRigidBody(this.body);
   }
 
   private addTrayColliders(): void {
@@ -235,7 +340,7 @@ export class Scooter {
   }
 
   private buildMesh(): void {
-    const C = CONFIG.scooter.colors;
+    const C = this.colors;
     const T = CONFIG.scooter.tray;
     const materials = new Map<number, THREE.MeshToonMaterial>();
     const mat = (color: number) => {

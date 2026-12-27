@@ -4,7 +4,7 @@ Momo Express code, documentation and original procedural art are licensed under 
 
 This file lists every third-party asset, font, sound, library and reference skill included in the repository, with its source and licence. Full copies of the main third-party licence texts are in [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md).
 
-**Redistribution flags:** none of the items below are known to prohibit redistribution or modification. Everything is CC0-1.0, MIT, ISC, BSD-3-Clause, Apache-2.0 or MPL-2.0. Two notes for future contributors:
+**Redistribution flags:** none of the items below are known to prohibit redistribution or modification. Everything is CC0-1.0, MIT, ISC, BSD-3-Clause, Apache-2.0, OFL-1.1 or MPL-2.0. Two notes for future contributors:
 
 - Quaternius now publishes some newer packs under the non-redistributable QAL. The three packs included here are listed as **CC0** on their pack pages (checked 2026-12-25); do not add QAL packs to this repo.
 - `lightningcss` (MPL-2.0) is build tooling only; its source is not bundled into the game. If you modify MPL-licensed files, follow the MPL's source-disclosure terms.
@@ -47,11 +47,19 @@ Currently loaded by the game (`src/street.ts`): `van.glb` above, `animals/ShibaI
 
 ## Fonts
 
-**No font files are bundled or downloaded.** The UI in `index.html` and signboards in `src/textures.ts` request local system fonts by family name — `"Noto Sans"`, `"Noto Sans Devanagari"`, `Georgia`/`"Times New Roman"`, and system sans-serif/monospace fallbacks. If those fonts are installed, the browser uses them; otherwise it falls back to the operating system's fonts. Nothing is served from Google Fonts or any font CDN. If you add a font file later, record its source and licence (for example OFL) here and ship the licence file with it.
+Two open-licensed font families are self-hosted via `@fontsource` npm packages, so the game loads them offline from its own bundle with no Google Fonts or font CDN requests:
+
+| Font | Weights bundled | Licence | Source |
+| --- | --- | --- | --- |
+| [Baloo 2](https://www.npmjs.com/package/@fontsource/baloo-2) (`@fontsource/baloo-2` 6.0.0) | 700, 800 (Latin + Devanagari) | SIL Open Font License 1.1 | https://github.com/EkType/Baloo2 — Copyright 2019 The Baloo 2 Project Authors |
+| [Mukta](https://www.npmjs.com/package/@fontsource/mukta) (`@fontsource/mukta` 6.0.0) | 400, 500, 600, 700 (Latin + Devanagari) | SIL Open Font License 1.1 | https://github.com/EkType/Mukta — Copyright 2014 Girish Dalvi, Ek Type |
+
+The OFL 1.1 text for both families is in `THIRD_PARTY_LICENSES.md`; the original licence files also ship inside each npm package. Signboards in `src/textures.ts` still request local system fonts by family name (`"Noto Sans"`, `"Noto Sans Devanagari"`, `Georgia`/`"Times New Roman"`, and system fallbacks).
 
 ## Sound
 
-**No sound files and no audio system are present in this version.** Contributors adding audio must add each file's source and licence here.
+- **Synthesised gameplay audio (original):** `src/audio.ts` generates all scooter, delivery, hit, kick, throw, horn and result sounds locally with the Web Audio API (oscillators and filtered noise bursts). There are no sample files, paid services or remote audio hosts; the code is covered by this project's MIT licence.
+- **Optional spoken race taunt:** the Vs AI mode checks for a local file at `public/audio/vsai-taunt.mp3` and stays silent when it is absent. When a final clip is supplied, record its performer/source and licence here before committing it. The caption line lives in `public/memes.json` and is original to this project.
 
 ## Libraries and tooling
 
@@ -61,6 +69,8 @@ Currently loaded by the game (`src/street.ts`): `van.glb` above, `animals/ShibaI
 | --- | --- | --- | --- |
 | [three](https://www.npmjs.com/package/three) | 0.188.0 | MIT | https://github.com/mrdoob/three.js — https://threejs.org |
 | [@dimforge/rapier3d-compat](https://www.npmjs.com/package/@dimforge/rapier3d-compat) | 0.21.0 | Apache-2.0 | https://github.com/dimforge/rapier — https://rapier.rs |
+| [@fontsource/baloo-2](https://www.npmjs.com/package/@fontsource/baloo-2) | 6.0.0 | OFL-1.1 | https://github.com/EkType/Baloo2 (fonts) — https://fontsource.org/fonts/baloo-2 |
+| [@fontsource/mukta](https://www.npmjs.com/package/@fontsource/mukta) | 6.0.0 | OFL-1.1 | https://github.com/EkType/Mukta (fonts) — https://fontsource.org/fonts/mukta |
 
 Three.js is also used for GLTF loading, `SkeletonUtils`, `EffectComposer`, `RenderPass`, `UnrealBloomPass`, `OutputPass`, `ShaderPass` and `BufferGeometryUtils` under the same MIT licence.
 

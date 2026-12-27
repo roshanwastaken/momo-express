@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { CONFIG } from './config';
 import type { Scooter } from './scooter';
-import type { GameWorld } from './world';
+import type { CameraStage } from './stage';
 
 export type CameraMode = 'chase' | 'close' | 'top';
 const MODES: CameraMode[] = ['chase', 'close', 'top'];
@@ -16,11 +16,14 @@ export class FollowCamera {
   private mode: CameraMode = 'chase';
   private fov: number;
   private roll = 0;
+  private shakeAmount = 0;
+  private shakeTime = 0;
+  private readonly shakeOffset = new THREE.Vector3();
 
   constructor(
     private camera: THREE.PerspectiveCamera,
     private scooter: Scooter,
-    private stage: GameWorld,
+    private stage: CameraStage,
   ) {
     this.fov = CONFIG.camera.modes.chase.fov;
     camera.fov = this.fov;
@@ -38,6 +41,11 @@ export class FollowCamera {
     return this.mode;
   }
 
+  // Kick the camera on hits, landings and big deliveries.
+  addShake(amount: number): void {
+    this.shakeAmount = Math.min(1.4, this.shakeAmount + amount);
+  }
+
   // Jump straight to the current view at its resting angle (spawn / reset).
   snap(): void {
     const P = CONFIG.camera.modes[this.mode];
@@ -47,6 +55,7 @@ export class FollowCamera {
     this.collide(this.pos);
     this.fov = P.fov;
     this.roll = 0;
+    this.shakeAmount = 0;
     this.apply();
     this.stage.updateFades(this.anchor, this.pos, 0);
   }
@@ -64,7 +73,8 @@ export class FollowCamera {
     this.collide(this.pos);
 
     // Speed-based FOV: widen with forward speed, settle back at rest.
-    const speedN = Math.min(Math.abs(this.scooter.speed) / CONFIG.scooter.maxSpeed, 1);
+    const maxSpeed = CONFIG.scooter.maxSpeed * this.scooter.maxSpeedScale;
+    const speedN = Math.min(Math.abs(this.scooter.speed) / maxSpeed, 1);
     const targetFov = P.fov + C.fovSpeedGain * P.fovKick * speedN;
     this.fov += (targetFov - this.fov) * (1 - Math.exp(-C.fovSmooth * dt));
 
@@ -72,6 +82,10 @@ export class FollowCamera {
     const targetRoll =
       THREE.MathUtils.clamp(this.scooter.latAccel * C.rollGain, -C.rollMax, C.rollMax) * P.rollScale;
     this.roll += (targetRoll - this.roll) * (1 - Math.exp(-C.rollSmooth * dt));
+
+    this.shakeTime += dt;
+    this.shakeAmount *= Math.exp(-7.5 * dt);
+    if (this.shakeAmount < 0.002) this.shakeAmount = 0;
 
     this.apply();
     this.stage.updateFades(this.anchor, this.pos, dt);
@@ -117,7 +131,14 @@ export class FollowCamera {
   private apply(): void {
     this.camera.position.copy(this.pos);
     this.camera.up.set(0, 1, 0);
+    if (this.shakeAmount > 0) {
+      const s = this.shakeAmount;
+      const t = this.shakeTime * 47;
+      this.shakeOffset.set(Math.sin(t * 1.3), Math.sin(t * 1.9 + 1.2) * 0.7, Math.cos(t * 1.5));
+      this.camera.position.addScaledVector(this.shakeOffset, s);
+    }
     this.camera.lookAt(this.look);
+    if (this.shakeAmount > 0) this.camera.rotateZ(Math.sin(this.shakeTime * 53) * this.shakeAmount * 0.05);
     if (Math.abs(this.roll) > 1e-5) this.camera.rotateZ(this.roll);
     if (Math.abs(this.camera.fov - this.fov) > 0.001) {
       this.camera.fov = this.fov;

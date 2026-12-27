@@ -448,18 +448,33 @@ export interface HouseSpec {
 export const SIDEWALK_HALF = 4.55; // road edge / curb starts
 export const FACADE_X = 6.65;
 
-export function buildHouse(scene: THREE.Scene, physics: RAPIER.World, spec: HouseSpec): THREE.Group {
+export interface HousePlacement {
+  x: number; // facade centre in world space
+  z: number;
+  rotY: number; // local +z (the facade) points this way
+  width: number; // facade width along local x
+  depth?: number; // overrides spec.depth when set
+}
+
+export type HouseDesign = Omit<HouseSpec, 'side' | 'z0' | 'z1'>;
+
+// Build one house at an arbitrary facade anchor and yaw. Used by the main
+// street rows and by off-street areas such as the bazaar square.
+export function buildHouseAt(
+  scene: THREE.Object3D,
+  physics: RAPIER.World,
+  spec: HouseDesign,
+  placement: HousePlacement,
+): THREE.Group {
   const g = new THREE.Group();
   g.name = spec.name;
-  const W = spec.z1 - spec.z0;
-  const zMid = (spec.z0 + spec.z1) / 2;
-  const D = spec.depth ?? 5.4;
+  const W = placement.width;
+  const D = placement.depth ?? spec.depth ?? 5.4;
   const groundH = spec.groundH ?? 3.5;
   const floorH = spec.floorH ?? 2.92;
   const H = groundH + floorH * (spec.floors - 1);
-  const xFront = spec.side * (FACADE_X + (spec.setBack ?? 0));
-  g.position.set(xFront, 0, zMid);
-  g.rotation.y = spec.side === -1 ? Math.PI / 2 : -Math.PI / 2;
+  g.position.set(placement.x, 0, placement.z);
+  g.rotation.y = placement.rotY;
   scene.add(g);
 
   const rnd = makeRng((spec.seed ?? 1) * 977 + 31);
@@ -560,12 +575,25 @@ export function buildHouse(scene: THREE.Scene, physics: RAPIER.World, spec: Hous
     });
   }
 
-  // Physics wall for the whole house volume.
-  const worldX = spec.side * (Math.abs(xFront) + D / 2);
-  addFixedCuboid(physics, D / 2, H / 2 + 0.6, W / 2 + 0.02, worldX, H / 2, zMid);
+  // Physics wall for the whole house volume. The box spans local x
+  // [-W/2, W/2] and local z [-D, 0], rotated with the facade.
+  const cx = placement.x - Math.sin(placement.rotY) * (D / 2);
+  const cz = placement.z - Math.cos(placement.rotY) * (D / 2);
+  addFixedCuboid(physics, W / 2 + 0.02, H / 2 + 0.6, D / 2, cx, H / 2, cz, placement.rotY);
 
   batchStatic(g);
   return g;
+}
+
+export function buildHouse(scene: THREE.Scene, physics: RAPIER.World, spec: HouseSpec): THREE.Group {
+  const xFront = spec.side * (FACADE_X + (spec.setBack ?? 0));
+  const zMid = (spec.z0 + spec.z1) / 2;
+  return buildHouseAt(scene, physics, spec, {
+    x: xFront,
+    z: zMid,
+    rotY: spec.side === -1 ? Math.PI / 2 : -Math.PI / 2,
+    width: spec.z1 - spec.z0,
+  });
 }
 
 export function shopSignMaterial(text: string, bg: number, fg: number, sub?: string): THREE.MeshBasicMaterial {

@@ -137,6 +137,9 @@ const outlineCache = new Map<string, THREE.ShaderMaterial>();
 
 // Inverted-hull ink outline. Vertex normals are pushed out in local space.
 export function outlineMaterial(thickness = 0.03, color: number = PALETTE.ink): THREE.ShaderMaterial {
+  // Snap to three ink weights so merged assemblies only pay for a few outline
+  // draw calls instead of one per decorative trim thickness.
+  thickness = thickness < 0.019 ? 0.016 : thickness < 0.029 ? 0.023 : 0.034;
   const key = `${thickness}|${color}`;
   let mat = outlineCache.get(key);
   if (!mat) {
@@ -211,3 +214,20 @@ export function texToon(
 }
 
 export const tmpColor = new THREE.Color();
+
+// True when a material comes from one of the shared caches (toon/texToon/
+// outline). Map teardown must leave shared materials alive for other maps.
+export function isCachedMaterial(mat: THREE.Material): boolean {
+  for (const m of toonCache.values()) if (m === mat) return true;
+  for (const m of texMatCache.values()) if (m === mat) return true;
+  for (const m of outlineCache.values()) if (m === mat) return true;
+  return false;
+}
+
+// True when a texture is the map of a cached texToon material; map teardown
+// must not dispose textures still referenced by shared materials.
+export function isCachedMaterialMap(tex: THREE.Texture | null | undefined): boolean {
+  if (!tex) return false;
+  for (const m of texMatCache.values()) if (m.map === tex) return true;
+  return false;
+}

@@ -35,6 +35,14 @@ export class Game {
     return this.stage.ready;
   }
 
+  setInputEnabled(enabled: boolean): void {
+    this.input.setEnabled(enabled);
+  }
+
+  clearInput(): void {
+    this.input.clear();
+  }
+
   // Advance street life without stepping gameplay (debug camera snapshots).
   stageTick(dt: number): void {
     this.elapsed += dt;
@@ -60,6 +68,14 @@ export class Game {
     this.stack.render();
     this.stage.update(this.scooter.position, dt, this.elapsed);
     this.follow.update(dt);
+  }
+
+  dispose(): void {
+    this.input.setEnabled(false);
+    this.stack.dispose(this.physics);
+    this.scooter.dispose();
+    this.stage.dispose();
+    this.physics.free();
   }
 
   reset(): void {

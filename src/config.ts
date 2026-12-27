@@ -7,7 +7,15 @@ export const CONFIG = {
 
   world: {
     groundSize: 140,
-    yardHalf: 25, // inner half-width of the barrier square
+    yardHalf: 25, // inner half-width of the main street barrier square
+    // Drivable envelope for the scooter centre, as a union of rectangles.
+    // Rectangles overlap at junctions so the scooter can move between areas;
+    // building colliders and perimeter barriers do the fine-grained blocking.
+    playBounds: [
+      { minX: -24.45, maxX: 24.45, minZ: -24.45, maxZ: 24.45 }, // main street block
+      { minX: 4.4, maxX: 38.45, minZ: 24.0, maxZ: 34.25 }, // bazaar lane + north square
+      { minX: 21.55, maxX: 38.45, minZ: 16.55, maxZ: 24.5 }, // bazaar chowk south bay
+    ],
     barrierThickness: 0.5,
     barrierHeight: 0.9,
     roadWidth: 9,
@@ -59,6 +67,8 @@ export const CONFIG = {
     highSpeedSteerFactor: 0.55, // steering authority kept at max speed
     slopeSlowdown: 1, // fraction of gravity applied along slopes
     airGravity: 9.81,
+    knockDamping: 3.4, // how fast kick/ram knockback bleeds off (1/s)
+    maxKnockSpeed: 11,
     groundRayStart: 0.8,
     groundSnapDown: 0.45,
     groundScanDistance: 80,
@@ -142,5 +152,127 @@ export const CONFIG = {
     // Buildings between camera and scooter fade back to an x-ray ghost.
     fadeOpacity: 0.14,
     fadeSmooth: 9,
+  },
+
+  // Ooo Shabji race karega mein — all Vs AI gameplay tuning.
+  vsAi: {
+    duration: 120, // seconds per match
+    maxSteamers: 5,
+    restock: {
+      radius: 2.7, // restock apron around the central momo shop
+      maxSpeed: 2.4, // must be rolling slowly to grab fresh steamers
+      interval: 0.5, // seconds per steamer while parked in the apron
+    },
+    delivery: {
+      radius: 2.8,
+      interval: 0.85, // seconds per steamer handed over
+      score: 3, // points per delivery
+    },
+    scoring: {
+      kick: 1, // points for a landed kick
+      momoHit: 1, // points for a thrown-momo hit
+    },
+    combat: {
+      kick: {
+        range: 2.9, // centre-to-centre reach
+        sideDot: 0.15, // which half-plane of the attacker the victim must be on
+        forwardReach: 2.4, // max forward distance where a side kick still lands
+        cooldown: 0.85,
+        knockSpeed: 9.5,
+        steamersLost: 1,
+      },
+      throw: {
+        cooldown: 1.35,
+        speed: 16.5, // horizontal launch speed
+        lift: 4.2, // vertical launch speed
+        inherit: 0.35, // share of scooter velocity carried by the momo
+        life: 1.8, // seconds a thrown steamer stays live as a projectile
+        hitRadius: 1.25,
+        hitHeight: 2.4,
+        steamersLost: 1,
+      },
+      horn: {
+        cooldown: 0.8,
+      },
+      feel: {
+        hitStop: 0.065, // seconds the whole simulation freezes on impact
+        slowMoScale: 0.35, // simulation time scale during slow-mo
+        slowMoDuration: 0.34, // seconds of slow-mo on big hits
+        shake: 0.42, // camera shake amplitude in metres
+      },
+    },
+    ai: {
+      // Same physics for both riders; difficulty changes restraint, reaction
+      // and how often the rival commits to kicks and throws.
+      easy: {
+        speedScale: 0.78,
+        steerGain: 1.25,
+        throttle: 0.78,
+        restockAt: 1, // restock once this many steamers or fewer remain
+        kickEvery: 3.2,
+        throwEvery: 4.8,
+        aggression: 0.3,
+        stuckTime: 2.4,
+        lookAhead: 2.4,
+      },
+      normal: {
+        speedScale: 0.92,
+        steerGain: 1.65,
+        throttle: 0.92,
+        restockAt: 1,
+        kickEvery: 2.1,
+        throwEvery: 3.4,
+        aggression: 0.6,
+        stuckTime: 1.6,
+        lookAhead: 3.0,
+      },
+      hard: {
+        speedScale: 1.0,
+        steerGain: 2.05,
+        throttle: 1.0,
+        restockAt: 2,
+        kickEvery: 1.3,
+        throwEvery: 2.2,
+        aggression: 0.95,
+        stuckTime: 1.15,
+        lookAhead: 3.6,
+      },
+    },
+    projectileMarker: {
+      pulseSpeed: 2.6,
+    },
+  },
+
+  // Quality tiers drive chunk render distance, LOD switch distance, pixel
+  // ratio, bloom and shadow map resolution. "auto" picks a tier on boot and
+  // steps down if the frame rate stays low.
+  quality: {
+    low: {
+      renderDistance: 40,
+      lodDistance: 19,
+      pixelRatio: 1,
+      bloom: false,
+      shadows: 1024,
+      fogNear: 26,
+      fogFar: 74,
+    },
+    medium: {
+      renderDistance: 62,
+      lodDistance: 31,
+      pixelRatio: 1.5,
+      bloom: true,
+      shadows: 1536,
+      fogNear: 32,
+      fogFar: 104,
+    },
+    high: {
+      renderDistance: 110,
+      lodDistance: 46,
+      pixelRatio: 2,
+      bloom: true,
+      shadows: 2048,
+      fogNear: 36,
+      fogFar: 150,
+    },
   },
 };

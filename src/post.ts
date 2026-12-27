@@ -60,6 +60,7 @@ const PrintGradeShader = {
 
 export class PostPipeline {
   private readonly composer: EffectComposer;
+  private readonly renderPass: RenderPass;
   private readonly bloom: UnrealBloomPass;
   private readonly grade: ShaderPass;
   private elapsed = 0;
@@ -81,7 +82,8 @@ export class PostPipeline {
       samples: 4,
     });
     this.composer = new EffectComposer(renderer, target);
-    this.composer.addPass(new RenderPass(scene, camera));
+    this.renderPass = new RenderPass(scene, camera);
+    this.composer.addPass(this.renderPass);
     this.bloom = new UnrealBloomPass(new THREE.Vector2(size.x, size.y), 0.30, 0.62, 0.86);
     this.composer.addPass(this.bloom);
     this.composer.addPass(new OutputPass());
@@ -92,6 +94,23 @@ export class PostPipeline {
 
   setSize(width: number, height: number): void {
     this.composer.setSize(width, height);
+  }
+
+  setPixelRatio(ratio: number): void {
+    this.composer.setPixelRatio(ratio);
+  }
+
+  // Swap the active scene/camera when switching between menu street and a
+  // dynamically loaded mode.
+  setScene(scene: THREE.Scene, camera: THREE.PerspectiveCamera): void {
+    this.renderPass.scene = scene;
+    this.renderPass.camera = camera;
+  }
+
+  // Quality tiers can switch bloom off for low-end devices without
+  // rebuilding the composer chain.
+  setBloom(enabled: boolean): void {
+    this.bloom.enabled = enabled;
   }
 
   render(dt: number): void {

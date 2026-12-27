@@ -189,7 +189,7 @@ export function buildTeaStall(
 }
 
 // Terracotta pot with a leafy shrub and a few marigolds.
-export function addPlanter(scene: THREE.Scene, x: number, z: number, seed = 1, scale = 1): void {
+export function addPlanter(scene: THREE.Object3D, x: number, z: number, seed = 1, scale = 1): void {
   const g = new THREE.Group();
   g.position.set(x, 0, z);
   g.scale.setScalar(scale);
@@ -233,10 +233,11 @@ export function addPlanter(scene: THREE.Scene, x: number, z: number, seed = 1, s
       { cast: false },
     );
   }
+  batchStatic(g);
 }
 
 // Hanuman-style roadside chaitya / tiny neighbourhood shrine in a brick niche.
-export function buildChaitya(scene: THREE.Scene, physics: RAPIER.World, x: number, z: number, rotY: number): void {
+export function buildChaitya(scene: THREE.Object3D, physics: RAPIER.World, x: number, z: number, rotY: number): void {
   const g = new THREE.Group();
   g.position.set(x, 0, z);
   g.rotation.y = rotY;
@@ -255,12 +256,13 @@ export function buildChaitya(scene: THREE.Scene, physics: RAPIER.World, x: numbe
   addSphere(g, 0.085, GOLD, 0, 2.4, -0.04, 10, 8, { outline: 0.018 });
   addMarigoldGarland(g, new THREE.Vector3(-0.42, 1.6, 0.36), new THREE.Vector3(0.42, 1.6, 0.36), 0.14, 9, 0.05);
   addFixedCuboid(physics, 0.58, 0.8, 0.43, x, 0.8, z, rotY);
+  batchStatic(g);
 }
 
 // ---------- Poles, wires and street lamps ----------
 
 export function addWire(
-  scene: THREE.Scene,
+  scene: THREE.Object3D,
   a: THREE.Vector3,
   b: THREE.Vector3,
   sag = 0.45,
@@ -286,7 +288,7 @@ export interface UtilityPole {
   top: number;
 }
 
-export function addUtilityPole(scene: THREE.Scene, x: number, z: number, height = 6.3, armAngle = 0): UtilityPole {
+export function addUtilityPole(scene: THREE.Object3D, x: number, z: number, height = 6.3, armAngle = 0): UtilityPole {
   const g = new THREE.Group();
   g.position.set(x, 0, z);
   g.rotation.y = armAngle;
@@ -311,6 +313,7 @@ export function addUtilityPole(scene: THREE.Scene, x: number, z: number, height 
     rotY: 0.5,
     cast: false,
   });
+  batchStatic(g);
   return { x, z, top: height - 0.42 };
 }
 
@@ -329,7 +332,8 @@ export function addPowerLines(scene: THREE.Scene): void {
     new THREE.Vector3(5.95, 0, -18.0),
     new THREE.Vector3(5.92, 0, -4.8),
     new THREE.Vector3(5.95, 0, 9.4),
-    new THREE.Vector3(5.95, 0, 23.2),
+    // Tucked against the shopfront so the bazaar lane mouth stays clear.
+    new THREE.Vector3(6.2, 0, 23.2),
   ];
   const wireMat = toon(0x251b1f);
   for (const [side, list] of [
@@ -362,7 +366,7 @@ export function addPowerLines(scene: THREE.Scene): void {
     [new THREE.Vector3(-5.95, 5.86, -11.4), new THREE.Vector3(5.92, 5.8, -4.6), 0.82, 0.038],
     [new THREE.Vector3(-5.96, 5.95, 3.4), new THREE.Vector3(5.95, 5.95, 9.4), 0.5, 0.022],
     [new THREE.Vector3(-5.96, 5.4, 3.4), new THREE.Vector3(5.95, 5.45, 9.4), 0.75, 0.034],
-    [new THREE.Vector3(-5.95, 5.95, 17.6), new THREE.Vector3(5.95, 5.95, 23.2), 0.58, 0.024],
+    [new THREE.Vector3(-5.95, 5.95, 17.6), new THREE.Vector3(6.2, 5.95, 23.2), 0.58, 0.024],
     [new THREE.Vector3(5.92, 5.9, -4.8), new THREE.Vector3(6.6, 4.6, -6.5), 0.3, 0.02],
     [new THREE.Vector3(-5.95, 5.8, -11.2), new THREE.Vector3(-6.6, 5.2, -12.6), 0.26, 0.02],
     [new THREE.Vector3(5.95, 5.9, 9.4), new THREE.Vector3(6.6, 5.5, 11.2), 0.26, 0.02],
@@ -381,7 +385,7 @@ export function addPowerLines(scene: THREE.Scene): void {
 export function addFlagPoles(scene: THREE.Scene, physics: RAPIER.World): void {
   const poles: Array<[number, number, number]> = [
     [-6.02, 20.2, 6.55],
-    [5.44, 20.2, 6.55],
+    [6.38, 20.2, 6.55],
   ];
   for (const [x, z, h] of poles) {
     const pole = addCylinder(scene, 0.07, 0.12, h, WOOD_DARK, x, h / 2, z, 8, { outline: 0.026 });
@@ -399,15 +403,21 @@ export function addSidewalks(scene: THREE.Scene): void {
   for (const side of [-1, 1]) {
     const w = 2.16;
     const cx = side * (4.52 + w / 2 - 0.08);
-    const mat = texToon(pavingTexture(PALETTE.paver, PALETTE.paverDark, 2), 1.15, 24);
-    const strip = addMesh(scene, new THREE.PlaneGeometry(w, 68), mat, cx, 0.035, 1.0, {
+    // The right-hand strip stops at the bazaar lane mouth; the left strip runs
+    // up to the temple court.
+    const z0 = -33;
+    const z1 = side === 1 ? 25.3 : 35;
+    const len = z1 - z0;
+    const cz = (z0 + z1) / 2;
+    const mat = texToon(pavingTexture(PALETTE.paver, PALETTE.paverDark, 2), 1.15, len / 2.83);
+    const strip = addMesh(scene, new THREE.PlaneGeometry(w, len), mat, cx, 0.035, cz, {
       rotX: -Math.PI / 2,
       cast: false,
       receive: true,
     });
     strip.name = 'sidewalk';
     // Gutter curb line.
-    addBox(scene, 0.14, 0.08, 68, toon(PALETTE.stone), side * 4.52, 0.03, 1.0, { cast: false });
+    addBox(scene, 0.14, 0.08, len, toon(PALETTE.stone), side * 4.52, 0.03, cz, { cast: false });
   }
   // Paved temple forecourt and courtyard paving.
   const court = addMesh(
