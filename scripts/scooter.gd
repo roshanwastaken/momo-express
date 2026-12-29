@@ -4,6 +4,8 @@ extends CharacterBody3D
 ## All driving-feel numbers are exported below so they can be tuned in the Inspector.
 
 signal respawned
+## Emitted on hard wall hits (natural steamer loss). `intensity` is 0..1.
+signal crashed(intensity: float)
 
 @export_group("Spawn")
 ## Where the scooter starts and returns on R. The origin is at ground contact.
@@ -14,6 +16,8 @@ signal respawned
 @export_group("Speed")
 ## Top forward speed in metres per second. Web game: 13.
 @export var max_speed := 13.0
+## Speed multiplier (AI difficulty uses 0.78 - 1.0). 1.0 = full player speed.
+@export_range(0.3, 1.5, 0.01) var speed_scale := 1.0
 ## Top reverse speed in metres per second. Web game: 5.
 @export var reverse_max_speed := 5.0
 ## Forward acceleration in m/s². Web game: 4.5 (slightly livelier here).
@@ -44,6 +48,12 @@ signal respawned
 @export var gravity := 24.0
 ## How strongly the scooter sticks to the floor on slopes/steps.
 @export var ground_snap_length := 0.25
+## How fast knockback (from kicks / momo hits) fades away per second.
+@export var knock_decay := 4.2
+## Minimum speed lost into a wall in one frame to count as a crash.
+@export var crash_speed_loss := 4.6
+## Speed kept after slamming into a wall at speed.
+@export_range(0.1, 1.0, 0.05) var crash_speed_keep := 0.55
 
 @export_group("Rider & Look")
 ## Player-controlled scooters read the keyboard; AI scooters take inputs set by ai_driver.gd.
@@ -74,7 +84,11 @@ var steamer_count := 0:
 		if _visual != null:
 			_visual.set_steamer_count(steamer_count)
 
+## Extra sideways/backward push from combat hits; decays over time.
+var knock_velocity := Vector3.ZERO
+
 var _visual: VehicleVisual
+var _crash_cooldown := 0.0
 
 
 func _ready() -> void:
@@ -85,7 +99,7 @@ func _ready() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if not is_player_controlled:
+	if not is_player_controlled or not is_physics_processing():
 		return
 	if event.is_action_pressed("reset_scooter"):
 		get_viewport().set_input_as_handled()
@@ -98,6 +112,7 @@ func _process(delta: float) -> void:
 
 
 func _physics_process(delta: float) -> void:
+	_crash_cooldown = maxf(_crash_cooldown - delta, 0.0)
 	_read_input()
 	_update_speed(delta)
 	_update_steering(delta)
@@ -108,17 +123,65 @@ func _physics_process(delta: float) -> void:
 		reset_to_spawn()
 
 
+## Enable/disable driving physics (countdown, pause and result screens freeze the scooter).
+func set_racing(active: bool) -> void:
+	set_physics_process(active)
+	if not active:
+		throttle_input = 0.0
+		steer_input = 0.0
+		handbrake_input = false
+		velocity = Vector3.ZERO
+		knock_velocity = Vector3.ZERO
+		speed = 0.0
+
+
 ## Teleport back to the spawn point at rest. R calls this too.
 func reset_to_spawn() -> void:
 	global_position = spawn_position
 	rotation = Vector3(0.0, deg_to_rad(spawn_yaw_degrees), 0.0)
 	velocity = Vector3.ZERO
+	knock_velocity = Vector3.ZERO
 	speed = 0.0
 	throttle_input = 0.0
 	steer_input = 0.0
 	handbrake_input = false
 	reset_physics_interpolation()
 	respawned.emit()
+
+
+## Teleport an AI rider to a waypoint without wiping its steamers.
+func teleport_to(pos: Vector2, yaw_rad: float) -> void:
+	global_position = Vector3(pos.x, 0.04, pos.y)
+	rotation = Vector3(0.0, yaw_rad, 0.0)
+	velocity = Vector3.ZERO
+	knock_velocity = Vector3.ZERO
+	speed = 0.0
+	throttle_input = 0.0
+	steer_input = 0.0
+	handbrake_input = false
+	reset_physics_interpolation()
+
+
+## Combat hit knockback: push the scooter along (nx, nz) at knock_speed m/s.
+func apply_knock(nx: float, nz: float, knock_speed: float) -> void:
+	knock_velocity += Vector3(nx, 0.0, nz) * knock_speed
+	if knock_velocity.length() > 19.0:
+		knock_velocity = knock_velocity.normalized() * 19.0
+
+
+func play_kick(side: int) -> void:
+	if _visual != null:
+		_visual.play_kick(side)
+
+
+func jolt_visual(strength: float = 1.0) -> void:
+	if _visual != null:
+		_visual.jolt(strength)
+
+
+## Current top forward speed including speed_scale.
+func current_max_speed() -> float:
+	return max_speed * speed_scale
 
 
 func _read_input() -> void:
@@ -141,9 +204,9 @@ func _update_speed(delta: float) -> void:
 			# Still rolling backwards: W brakes before it drives forward.
 			speed = move_toward(speed, 0.0, brake_deceleration * delta)
 		else:
-			var ratio := clampf(speed / maxf(max_speed, 0.01), 0.0, 1.0)
+			var ratio := clampf(speed / maxf(max_speed * speed_scale, 0.01), 0.0, 1.0)
 			var accel_scale := lerpf(1.0, top_speed_acceleration_scale, ratio * ratio)
-			speed = move_toward(speed, max_speed, acceleration * accel_scale * throttle_input * delta)
+			speed = move_toward(speed, max_speed * speed_scale, acceleration * accel_scale * throttle_input * delta)
 	elif throttle_input < -0.01:
 		if speed > 0.0:
 			# Still rolling forwards: S / Down brakes before it reverses.
@@ -182,8 +245,12 @@ func _move(delta: float) -> void:
 		forward = Vector3.FORWARD
 	forward = forward.normalized()
 
-	velocity.x = forward.x * speed
-	velocity.z = forward.z * speed
+	knock_velocity *= exp(-knock_decay * delta)
+	if knock_velocity.length_squared() < 0.0004:
+		knock_velocity = Vector3.ZERO
+	var intended := Vector3(forward.x * speed + knock_velocity.x, 0.0, forward.z * speed + knock_velocity.z)
+	velocity.x = intended.x
+	velocity.z = intended.z
 
 	if is_on_floor():
 		if velocity.y < 0.0:
@@ -192,6 +259,23 @@ func _move(delta: float) -> void:
 		velocity.y -= gravity * delta
 
 	move_and_slide()
+
+	# Natural stack loss on hard wall hits: if the scooter lost a lot of its
+	# intended speed against a wall this frame, emit crashed().
+	if _crash_cooldown <= 0.0 and intended.length() > 5.0:
+		var hit_wall := false
+		for i in range(get_slide_collision_count()):
+			var col := get_slide_collision(i)
+			if col != null and absf(col.get_normal().y) < 0.5:
+				hit_wall = true
+				break
+		if hit_wall:
+			var actual := Vector3(velocity.x, 0.0, velocity.z)
+			var lost := intended.length() - actual.dot(intended.normalized())
+			if lost >= crash_speed_loss:
+				_crash_cooldown = 0.9
+				speed *= crash_speed_keep
+				crashed.emit(clampf(lost / 10.0, 0.0, 1.0))
 
 
 # --- Procedural toon scooter, rider and steamer stack ------------------------

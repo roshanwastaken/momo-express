@@ -23,10 +23,10 @@ const MATCH_SECONDS := 120.0
 const MAX_STEAMERS := 5
 const PLAYER_START_STEAMERS := 5
 
-const PLAYER_SPAWN_POS := Vector3(-8.2, 0.04, -7.0)
-const PLAYER_SPAWN_YAW_DEG := 52.0
-const RIVAL_SPAWN_POS := Vector3(-15.8, 0.04, -7.2)
-const RIVAL_SPAWN_YAW_DEG := 30.0
+const PLAYER_SPAWN_POS := Vector3(-20.0, 0.04, 0.0)
+const PLAYER_SPAWN_YAW_DEG := -90.0
+const RIVAL_SPAWN_POS := Vector3(-26.0, 0.04, 2.4)
+const RIVAL_SPAWN_YAW_DEG := -90.0
 
 const RESTOCK_POS := Vector3(-10.5, 0.0, -10.5)
 const RESTOCK_RADIUS := 3.4
@@ -81,21 +81,20 @@ const EXTRA_NODES := {
 }
 
 ## Connections that are not part of the regular 4-way road grid.
-## Each entry: [from_key, to_key, ai_allowed]
+## Each entry: [from_key, to_key, ai_allowed].
+## Only collision-free approach lines are kept (verified with a 0.9 m sphere
+## sweep): the temple is entered straight from n:5,2, the bazaar through the
+## 4.3 m gap between its north/south stalls, and the restock pad via the open
+## Momo Mahal forecourt from n:4,4 (east) or n:3,4 (south-west).
 const EXTRA_EDGES := [
 	["restock", "n:4,4", true],
 	["restock", "n:3,4", true],
-	["restock", "n:2,4", true],
 	["temple", "n:5,2", true],
-	["temple", "n:4,2", true],
-	["temple", "n:6,2", true],
 	["bazaar", "n:7,6", true],
 	["bazaar", "n:7,8", true],
-	["bazaar", "n:8,7", true],
-	["bazaar", "n:6,7", true],
 	# Drivable gully shortcut through the block at column 1, row 2.
 	["n:3,4", "n:3,6", true],
-	# Ramp flyover shortcut through the block at column 0, row 0 (player route / optional).
+	# Ramp flyover shortcut through the block at column 0, row 0.
 	["n:1,0", "n:1,2", true],
 ]
 

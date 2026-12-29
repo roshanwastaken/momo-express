@@ -15,6 +15,10 @@ const FRONT_AXLE := Vector3(0.0, 0.27, -0.58)
 const REAR_AXLE := Vector3(0.0, 0.27, 0.56)
 const RACK_CENTER := Vector3(0.0, 0.88, 0.80)
 const MAX_TIERS := 5
+## Kick swing animation length in seconds.
+const KICK_DURATION := 0.34
+## Hit-jolt wobble length in seconds.
+const JOLT_DURATION := 0.38
 
 var _body_inst: MeshInstance3D
 var _rider_inst: MeshInstance3D
@@ -26,6 +30,7 @@ var _stack_root: Node3D
 var _stack_tiers: Array[MeshInstance3D] = []
 var _stack_lid: MeshInstance3D
 var _steam_puffs: Array[MeshInstance3D] = []
+var _kick_leg: Node3D
 var _built := false
 
 var _steamer_count := 0
@@ -34,6 +39,10 @@ var _steer_visual := 0.0
 var _lean := 0.0
 var _bob := 0.0
 var _time := 0.0
+var _kick_t := 0.0
+var _kick_side := 1.0
+var _jolt_t := 0.0
+var _jolt_strength := 0.0
 
 
 func _ready() -> void:
@@ -49,6 +58,7 @@ func build() -> void:
 	_build_rider()
 	_build_wheels()
 	_build_scarf()
+	_build_kick_leg()
 	_build_steamer_stack()
 	set_steamer_count(_steamer_count)
 
@@ -72,6 +82,20 @@ func set_steamer_count(count: int) -> void:
 
 func get_steamer_count() -> int:
 	return _steamer_count
+
+
+## Swing a boot out to the side for a kick. `side`: -1 = left, +1 = right.
+func play_kick(side: int) -> void:
+	_kick_side = -1.0 if side < 0 else 1.0
+	_kick_t = KICK_DURATION
+	if _kick_leg != null:
+		_kick_leg.visible = true
+
+
+## Wobble the rider and steamer stack after a hit. `strength` 0..1.5.
+func jolt(strength: float = 1.0) -> void:
+	_jolt_t = JOLT_DURATION
+	_jolt_strength = maxf(_jolt_strength, strength)
 
 
 func update_visual(delta: float, speed: float, steer_input: float, throttle: float) -> void:
@@ -101,6 +125,36 @@ func update_visual(delta: float, speed: float, steer_input: float, throttle: flo
 	# Scarf flutter
 	_scarf_inst.rotation.x = -0.25 + sin(_time * 9.0) * 0.10 * (0.4 + speed_ratio)
 	_scarf_inst.rotation.y = sin(_time * 6.3) * 0.16 * (0.3 + speed_ratio)
+	# Kick swing: boot snaps out sideways and slightly forward, then tucks back.
+	if _kick_leg != null:
+		if _kick_t > 0.0:
+			_kick_t = maxf(_kick_t - delta, 0.0)
+			var kp := 1.0 - _kick_t / KICK_DURATION
+			var swing := sin(clampf(kp, 0.0, 1.0) * PI)
+			_kick_leg.visible = true
+			_kick_leg.position = Vector3(0.16 * _kick_side, 0.95, 0.20)
+			_kick_leg.rotation = Vector3(0.30 + 0.62 * swing, 0.0, _kick_side * (0.25 + 1.30 * swing))
+			if _kick_t <= 0.0:
+				_kick_leg.visible = false
+		else:
+			_kick_leg.visible = false
+	# Hit jolt: quick damped shake on body, rider and the steamer stack.
+	var shake := Vector3.ZERO
+	var stack_tilt := 0.0
+	if _jolt_t > 0.0:
+		_jolt_t = maxf(_jolt_t - delta, 0.0)
+		var decay := _jolt_t / JOLT_DURATION
+		var osc := sin(_jolt_t * 58.0) * decay * _jolt_strength
+		shake = Vector3(osc * 0.055, absf(osc) * 0.028, 0.0)
+		stack_tilt = osc * 0.19
+		if _jolt_t <= 0.0:
+			_jolt_strength = 0.0
+	_body_inst.position = shake
+	_rider_inst.position.x = shake.x * 0.8
+	_scarf_inst.position = shake * 0.6
+	_stack_root.position = RACK_CENTER + shake * 1.2
+	_stack_root.rotation.z = lerpf(_stack_root.rotation.z, stack_tilt, 1.0 - exp(-18.0 * delta))
+	_stack_root.rotation.x = lerpf(_stack_root.rotation.x, stack_tilt * 0.45, 1.0 - exp(-14.0 * delta))
 	# Steam puffs
 	if _steamer_count > 0:
 		for i in range(_steam_puffs.size()):
@@ -349,6 +403,32 @@ func _build_scarf() -> void:
 	mb.box(Vector3(-0.065, 1.40, 0.23), Vector3(0.08, 0.03, 0.30), accent_color.darkened(0.1), Vector3(20.0, 10.0, -6.0), "toon", 0.014)
 	_scarf_inst = mb.build_instance("Scarf")
 	add_child(_scarf_inst)
+
+
+# ---------------------------------------------------------------------------
+# Kick leg (hidden; swings out during play_kick)
+# ---------------------------------------------------------------------------
+
+func _build_kick_leg() -> void:
+	_kick_leg = Node3D.new()
+	_kick_leg.name = "KickLeg"
+	_kick_leg.visible = false
+	_kick_leg.position = Vector3(0.16, 0.95, 0.20)
+	add_child(_kick_leg)
+	var mb := MeshBuilder.new()
+	var pants := Color("#2c3242")
+	var shoe := Color("#5b3a29")
+	var hip := Vector3.ZERO
+	var knee := Vector3(0.0, -0.245, 0.0)
+	var ankle := Vector3(0.0, -0.50, 0.0)
+	mb.limb(hip, knee, 0.098, pants, 10, "toon", 0.025, true)
+	mb.limb(knee, ankle, 0.078, pants, 9, "toon", 0.022, true)
+	# Sneaker stepping out with a pale sole and toe cap.
+	mb.sphere(Vector3(0.0, -0.545, -0.06), 0.09, shoe, Vector3(0.88, 0.66, 1.85), 9, 5, "toon", 0.02)
+	mb.box(Vector3(0.0, -0.59, -0.06), Vector3(0.135, 0.032, 0.28), Palette.CLOTH_WHITE, Vector3.ZERO, "toon")
+	mb.sphere(Vector3(0.0, -0.535, -0.20), 0.055, Palette.CLOTH_RED, Vector3(1.0, 0.75, 0.9), 8, 4, "toon", 0.012)
+	var inst := mb.build_instance("KickLegMesh")
+	_kick_leg.add_child(inst)
 
 
 # ---------------------------------------------------------------------------

@@ -3,7 +3,6 @@
     "app.title": "MOMO EXPRESS",
     "app.description": "A warm, truck-art Kathmandu scooter ride and momo delivery brawl.",
     "brand.tagline": "Garam momo. Chiso street. Ekdum ramro race.",
-
     "menu.vsAiBadge": "Vs AI · 1v1",
     "menu.playVsAiCta": "Play",
     "menu.playVsAiName": "Ooo Shabji race karega mein",
@@ -16,7 +15,6 @@
     "menu.controls": "Controls",
     "menu.testStrip": "Test strip",
     "menu.language": "Language",
-
     "button.back": "Back",
     "button.continue": "Continue",
     "button.play": "Play",
@@ -24,7 +22,6 @@
     "button.resetDefaults": "Reset defaults",
     "button.playAgain": "Play again",
     "button.mainMenu": "Main menu",
-
     "flow.stepCharacter": "Step 1 · Rider",
     "flow.stepCustomize": "Step 2 · Style",
     "flow.stepOpponent": "Step 3 · Rival",
@@ -33,7 +30,6 @@
     "menu.customize": "Customize",
     "menu.opponentSelect": "Choose Opponent",
     "menu.levelSelect": "Choose Level",
-
     "char.aroon": "Chili red · always in a hurry.",
     "char.bina": "Teal and marigold · calm under steam.",
     "char.karma": "Steamer brown · no helmet, no fear.",
@@ -41,11 +37,9 @@
     "char.outfit": "Outfit colour",
     "char.helmet": "Helmet",
     "char.scooter": "Scooter colour",
-
     "opponent.character": "Rival character",
     "opponent.difficulty": "Rival difficulty",
     "opponent.self": "You",
-
     "level.marketChowk": "Market Chowk",
     "level.marketChowkDesc": "A compact looping market square around Momo Mahal.",
     "level.bigMap": "Big Open Map",
@@ -54,7 +48,6 @@
     "level.streetDesc": "The original Kathmandu street ride.",
     "level.locked": "Locked",
     "level.comingSoon": "Coming soon",
-
     "settings.title": "Settings",
     "settings.close": "Close settings",
     "settings.kicker": "Options",
@@ -77,7 +70,6 @@
     "lang.hinglish": "Hinglish",
     "setting.on": "On",
     "setting.off": "Off",
-
     "hud.aria": "Game HUD",
     "hud.matchScore": "Match score",
     "hud.steamers": "MOMO · STEAMERS",
@@ -89,21 +81,18 @@
     "hud.pause": "Pause",
     "hud.pauseAria": "Pause game",
     "hud.title": "MOMO EXPRESS · KATHMANDU",
-
     "prompt.handover": "Handing over hot momos…",
     "prompt.deliver": "Deliver to {label}",
     "prompt.restocking": "Restocking at Momo Mahal…",
     "prompt.slowDown": "Slow down to load fresh steamers",
     "prompt.empty": "Empty tray — restock at Momo Mahal",
     "prompt.deliverRestock": "Deliver to {label} · restock at Momo Mahal",
-
     "pause.kicker": "Race paused",
     "pause.title": "Momo still warm?",
     "pause.desc": "Catch your breath. The rival is waiting at the chowk.",
     "pause.resume": "Continue race",
     "pause.restart": "Restart race",
     "pause.quit": "Main menu",
-
     "strip.pauseTitle": "Test strip paused",
     "strip.pauseDesc": "Catch your breath, then get back on the throttle.",
     "strip.pauseResume": "Continue testing",
@@ -114,7 +103,6 @@
     "strip.stateBoost": "BOOST",
     "strip.stateDrift": "DRIFT",
     "strip.stateAir": "AIR",
-
     "result.kicker": "Result",
     "result.kickerWin": "Winner · {player}",
     "result.kickerLose": "Better luck next time",
@@ -129,7 +117,6 @@
     "result.titleWin": "Momo Express ko raja!",
     "result.titleLose": "Aru le momo bechyo.",
     "result.titleDraw": "Momo barabar, ladai barabar!",
-
     "controls.kicker": "How to play",
     "controls.title": "Controls",
     "controls.close": "Close controls",
@@ -146,7 +133,6 @@
     "controls.pause": "Pause",
     "controls.debug": "Debug overlay (FPS, draw calls, memory)",
     "controls.touch": "Left stick drives, right buttons brake / boost / kick / throw / horn",
-
     "hint.throttle": "throttle",
     "hint.brake": "brake / reverse",
     "hint.steer": "steer",
@@ -158,11 +144,9 @@
     "hint.camera": "camera",
     "hint.reset": "reset",
     "hint.pause": "pause",
-
     "taunt.kicker": "Ooo Shabji · Rival says",
     "taunt.skip": "Tap anywhere to skip",
     "taunt.skipAria": "Skip race taunt",
-
     "loading": "Steaming the momos…",
     "loading.setup": "Setting up {level}…",
     "loading.testStrip": "Laying out the test strip…",
@@ -170,12 +154,10 @@
     "error.start": "Could not start the race: {msg}",
     "error.testStrip": "Could not start the test strip: {msg}",
     "error.scene": "3D scene could not start: {msg}",
-
     "footer.landscape": "Landscape recommended",
     "footer.touch": "Play with keyboard or touch",
     "rotate.title": "Phone ghumau",
     "rotate.desc": "Rotate your phone and play in landscape. Momos are getting cold!",
-
     "touch.pad": "Steer and throttle",
     "touch.kick": "Kick",
     "touch.left": "Left",
@@ -185,7 +167,31 @@
     "touch.horn": "Horn",
     "touch.bip": "Bip",
     "touch.brake": "Brake",
-    "touch.boost": "Boost"
+    "touch.boost": "Boost",
+    "hud.time": "Time left",
+    "hud.you": "You",
+    "hud.rival": "Rival",
+    "hud.deliveryTarget": "Deliver to",
+    "hud.restockTitle": "Restock",
+    "hud.cooldownKick": "Kick",
+    "hud.cooldownThrow": "Throw",
+    "hud.cooldownHorn": "Horn",
+    "hud.controls": "Quick controls",
+    "controls.resetRide": "Reset scooter to the road",
+    "menu.featSpots": "4 delivery spots",
+    "menu.featClock": "120 second brawl",
+    "menu.featStack": "5-tier momo stack",
+    "menu.howToPlay": "How to play",
+    "menu.hintKeyboard": "Solo vs AI ? keyboard ? mouse optional",
+    "menu.startHint": "Enter to start",
+    "result.columnYou": "You",
+    "result.columnRival": "Rival",
+    "result.stats": "Match stats",
+    "result.timeUp": "Full time!",
+    "prompt.go": "GO!",
+    "prompt.restockAt": "Restock at Momo Mahal",
+    "prompt.ready": "Ready to ride",
+    "prompt.loading": "Open the throttle!"
   },
   "memes": {
     "menu": [

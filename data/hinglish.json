@@ -3,7 +3,6 @@
     "app.title": "MOMO EXPRESS",
     "app.description": "A warm, truck-art Delhi-Kathmandu scooter ride and momo delivery brawl.",
     "brand.tagline": "Garam momo. Thandi street. Ekdum mast race.",
-
     "menu.vsAiBadge": "Vs AI · 1v1",
     "menu.playVsAiCta": "Khelo",
     "menu.playVsAiName": "Race karega bhai?",
@@ -16,7 +15,6 @@
     "menu.controls": "Controls",
     "menu.testStrip": "Test strip",
     "menu.language": "Bhasha",
-
     "button.back": "Peeche",
     "button.continue": "Aage",
     "button.play": "Khelo",
@@ -24,7 +22,6 @@
     "button.resetDefaults": "Default karo",
     "button.playAgain": "Phir khelo",
     "button.mainMenu": "Main menu",
-
     "flow.stepCharacter": "Step 1 · Rider",
     "flow.stepCustomize": "Step 2 · Look",
     "flow.stepOpponent": "Step 3 · Rival",
@@ -33,7 +30,6 @@
     "menu.customize": "Rider sajao",
     "menu.opponentSelect": "Rival chuno",
     "menu.levelSelect": "Level chuno",
-
     "char.aroon": "Chili red · hamesha jaldi mein.",
     "char.bina": "Teal aur marigold · steam mein bhi shaant.",
     "char.karma": "Steamer brown · helmet nahi, darr nahi.",
@@ -41,11 +37,9 @@
     "char.outfit": "Kapde ka rang",
     "char.helmet": "Helmet",
     "char.scooter": "Scooter ka rang",
-
     "opponent.character": "Rival character",
     "opponent.difficulty": "Rival difficulty",
     "opponent.self": "Tum",
-
     "level.marketChowk": "Market Chowk",
     "level.marketChowkDesc": "Momo Mahal ke charon taraf chhota looping market.",
     "level.bigMap": "Bada Open Map",
@@ -54,7 +48,6 @@
     "level.streetDesc": "Original Kathmandu street ride.",
     "level.locked": "Locked",
     "level.comingSoon": "Jald aa raha hai",
-
     "settings.title": "Settings",
     "settings.close": "Settings band karo",
     "settings.kicker": "Options",
@@ -77,7 +70,6 @@
     "lang.hinglish": "Hinglish",
     "setting.on": "On",
     "setting.off": "Off",
-
     "hud.aria": "Game HUD",
     "hud.matchScore": "Match score",
     "hud.steamers": "MOMO · STEAMERS",
@@ -89,21 +81,18 @@
     "hud.pause": "Ruko",
     "hud.pauseAria": "Game pause karo",
     "hud.title": "MOMO EXPRESS · KATHMANDU",
-
     "prompt.handover": "Garam momos de rahe hain…",
     "prompt.deliver": "{label} tak delivery karo",
     "prompt.restocking": "Momo Mahal se restock ho raha hai…",
     "prompt.slowDown": "Naye steamers load karne ke liye dheere karo",
     "prompt.empty": "Tray khali — Momo Mahal se restock karo",
     "prompt.deliverRestock": "{label} tak delivery · Momo Mahal se restock",
-
     "pause.kicker": "Race ruki hui hai",
     "pause.title": "Momo abhi bhi garam hai?",
     "pause.desc": "Saansein le lo. Rival chowk pe intezaar kar raha hai.",
     "pause.resume": "Race jaari rakho",
     "pause.restart": "Race dobara",
     "pause.quit": "Main menu",
-
     "strip.pauseTitle": "Test strip ruk gaya",
     "strip.pauseDesc": "Saans le lo, phir throttle pe wapas aao.",
     "strip.pauseResume": "Testing jaari rakho",
@@ -114,7 +103,6 @@
     "strip.stateBoost": "BOOST",
     "strip.stateDrift": "DRIFT",
     "strip.stateAir": "HAWA",
-
     "result.kicker": "Natija",
     "result.kickerWin": "Jeet gaya · {player}",
     "result.kickerLose": "Agli baar phod dena",
@@ -129,7 +117,6 @@
     "result.titleWin": "MOMO EXPRESS ka raja!",
     "result.titleLose": "Dusre ne momo bech liye.",
     "result.titleDraw": "Momo barabar, ladai barabar!",
-
     "controls.kicker": "Kaise khelein",
     "controls.title": "Controls",
     "controls.close": "Controls band karo",
@@ -146,7 +133,6 @@
     "controls.pause": "Pause",
     "controls.debug": "Debug overlay (FPS, draw calls, memory)",
     "controls.touch": "Left stick chalata hai, right buttons brake / boost / kick / throw / horn",
-
     "hint.throttle": "gas",
     "hint.brake": "brake / reverse",
     "hint.steer": "mudao",
@@ -158,11 +144,9 @@
     "hint.camera": "camera",
     "hint.reset": "reset",
     "hint.pause": "pause",
-
     "taunt.kicker": "Ooo Shabji · Rival kehta hai",
     "taunt.skip": "Skip karne ke liye kahin bhi tap karo",
     "taunt.skipAria": "Race taunt skip karo",
-
     "loading": "Momos steam ho rahe hain…",
     "loading.setup": "{level} taiyaar ho raha hai…",
     "loading.testStrip": "Test strip bichh raha hai…",
@@ -170,12 +154,10 @@
     "error.start": "Race shuru nahi ho payi: {msg}",
     "error.testStrip": "Test strip shuru nahi ho paya: {msg}",
     "error.scene": "3D scene shuru nahi ho paya: {msg}",
-
     "footer.landscape": "Landscape mein khelo",
     "footer.touch": "Keyboard ya touch se khelo",
     "rotate.title": "Phone ghumaao",
     "rotate.desc": "Phone landscape mein ghumao aur khelo. Momos thande ho rahe hain!",
-
     "touch.pad": "Steer aur throttle",
     "touch.kick": "Kick",
     "touch.left": "Left",
@@ -185,7 +167,31 @@
     "touch.horn": "Horn",
     "touch.bip": "Bip",
     "touch.brake": "Brake",
-    "touch.boost": "Boost"
+    "touch.boost": "Boost",
+    "hud.time": "Bacha samay",
+    "hud.you": "Tum",
+    "hud.rival": "Rival",
+    "hud.deliveryTarget": "Delivery kahan",
+    "hud.restockTitle": "Restock",
+    "hud.cooldownKick": "Kick",
+    "hud.cooldownThrow": "Throw",
+    "hud.cooldownHorn": "Horn",
+    "hud.controls": "Quick controls",
+    "controls.resetRide": "Scooter ko road par lao",
+    "menu.featSpots": "4 delivery spots",
+    "menu.featClock": "120 second brawl",
+    "menu.featStack": "5-tier momo stack",
+    "menu.howToPlay": "Kaise khelna hai",
+    "menu.hintKeyboard": "Solo vs AI ? keyboard ? mouse optional",
+    "menu.startHint": "Enter dabao",
+    "result.columnYou": "Tum",
+    "result.columnRival": "Rival",
+    "result.stats": "Match stats",
+    "result.timeUp": "Time up!",
+    "prompt.go": "CHALO!",
+    "prompt.restockAt": "Momo Mahal se restock karo",
+    "prompt.ready": "Chalo niklo",
+    "prompt.loading": "Throttle kholo!"
   },
   "memes": {
     "menu": [

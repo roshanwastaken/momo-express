@@ -58,10 +58,43 @@ in Godot 4.8, GDScript, Compatibility renderer, 60 FPS on an 8 GB PC.
   steamer count 5→2, non-player scooter driving from external inputs) and rendered
   close-ups (`scenes/dev_scooter_preview.tscn`: front, side, rear, stack, rival, chase).
 
-## In progress / next
+## In progress (uncommitted WIP state)
 
-- Priority 5: full gameplay loop (steamer stack, pickup/delivery, kick, throw, horn),
-  waypoint graph + AI rider, HUD, menu, pause, score/timer, synthesized SFX.
+### Priority 5 — Gameplay (foundation committed as WIP; not playable yet)
+
+Foundation laid, verified headless where noted:
+
+- `scripts/waypoint_graph.gd` (`WaypointGraph`): all 81 road-grid nodes + extra
+  nodes (restock pad, temple, bazaar), direction-aware Dijkstra with turn
+  penalties (port of the web game's AI route search). Verified headless: 84
+  nodes, 92 edges; a 0.9 m sphere sweep over every edge found 5 blocked
+  approach lines, so `MapData.EXTRA_EDGES` was pruned to collision-free links
+  (temple from n:5,2; bazaar from n:7,6 / n:7,8; restock from n:4,4 / n:3,4).
+  Sample routes print correctly (restock→temple 59.7 m, restock→bazaar 104.1 m).
+- `scripts/lang.gd` (`Lang`): bilingual Neplish/Hinglish lookup from
+  `data/*.json` with `{placeholder}` formatting and meme lines; a few missing
+  HUD/menu keys were added to both JSON bundles.
+- `scripts/sfx.gd` (`Sfx`): fully procedural sound kit (engine loop, horn, kick/
+  throw whooshes, hit thump, delivery/restock arpeggios, UI blips) synthesized
+  into `AudioStreamWAV`s — no audio files needed. Not yet listened to in-game.
+- `scripts/scooter.gd`: gameplay plumbing added — `speed_scale` (AI difficulty),
+  knockback (`apply_knock` + `knock_velocity` decay), `teleport_to` (AI stuck
+  rescue), `set_racing` (freeze during menu/pause/result), wall-crash detection
+  (`crashed` signal, natural steamer-loss hook), R-reset now guarded while
+  frozen. Driving exports unchanged and still Inspector-tunable.
+- `scripts/vehicle_visual.gd`: `play_kick(side)` swings a boot mesh out (kick
+  animation) and `jolt()` shakes rider + steamer stack on hits.
+- `scripts/follow_camera.gd`: rewritten — raycast wall avoidance (no clipping
+  through buildings), impact shake with decay, and a slow menu-orbit mode.
+- Spawn points in `map_data.gd` moved onto the main road (`(-20, 0)` / `(-26, 2.4)`,
+  facing west) so both riders start on tarmac.
+- New input actions in `project.godot`: `kick_left` (Q), `kick_right` (E),
+  `throw_momo` (F), `horn` (H), `pause_game` (Esc) — all `"device": -1`.
+
+Still to do for Priority 5: `ai_driver.gd` (port of the web AI states), thrown
+momo projectiles, match rules in `game.gd` (score/timer/restock/delivery/hit-stop),
+custom UI (menu/HUD/pause/result), rewritten `main.tscn` wiring it all together,
+then headless match simulation + rendered screenshots.
 
 ## Verification notes
 
