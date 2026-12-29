@@ -43,9 +43,23 @@ in Godot 4.8, GDScript, Compatibility renderer, 60 FPS on an 8 GB PC.
 - Only CC0 / OFL assets copied from the earlier prototype bundle; see `CREDITS.md`.
   Every asset records author, licence and source link there.
 
+### Priority 4 — Scooter, rider & steamer visuals
+- `scripts/vehicle_visual.gd` (`VehicleVisual`): procedural toon scooter (rounded cowls,
+  leg shield, fender, chrome handlebars, mirrors, glowing headlight, indicators, tail
+  light, exhaust, licence plate, side pennant), seated rider (helmet with peak & stripe,
+  sunglasses, jacket, scarf, gloves, sneakers) and a 5-tier momo steamer stack on a rear
+  rack with bamboo bands, red straps, lid and animated steam puffs.
+- `scripts/scooter.gd`: now spawns `VehicleVisual`; new `@export` look/rider settings
+  (`is_player_controlled`, `start_steamers`, `body_color`, `accent_color`,
+  `jacket_color`, `helmet_color`, `skin_color`); `steamer_count` property updates the
+  stack; wheels spin, front fork steers, scooter leans into turns, rider bobs/leans,
+  scarf flutters. Player and AI variants share the same scene.
+- Verified: headless drive test (accelerate to ~9.6 m/s, steer turn, handbrake, reset,
+  steamer count 5→2, non-player scooter driving from external inputs) and rendered
+  close-ups (`scenes/dev_scooter_preview.tscn`: front, side, rear, stack, rival, chase).
+
 ## In progress / next
 
-- Priority 4: custom procedural scooter, seated rider and momo steamer stack visuals.
 - Priority 5: full gameplay loop (steamer stack, pickup/delivery, kick, throw, horn),
   waypoint graph + AI rider, HUD, menu, pause, score/timer, synthesized SFX.
 

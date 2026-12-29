@@ -45,26 +45,56 @@ signal respawned
 ## How strongly the scooter sticks to the floor on slopes/steps.
 @export var ground_snap_length := 0.25
 
+@export_group("Rider & Look")
+## Player-controlled scooters read the keyboard; AI scooters take inputs set by ai_driver.gd.
+@export var is_player_controlled := true
+## Steamer tiers carried at the start (0-5).
+@export_range(0, 5, 1) var start_steamers := 5
+## Scooter paint colour.
+@export var body_color := Palette.BODY_RED
+## Trim / scarf / stripe colour.
+@export var accent_color := Palette.GOLD_BRIGHT
+## Rider jacket colour.
+@export var jacket_color := Color("#1f706b")
+## Rider helmet colour.
+@export var helmet_color := Color("#f4e6c8")
+## Rider skin tone.
+@export var skin_color := Color("#b97850")
+
 ## Current signed speed along the scooter's forward axis (m/s, negative = reverse).
 var speed := 0.0
 ## Last read inputs, exposed for debugging and tests.
 var throttle_input := 0.0
 var steer_input := 0.0
 var handbrake_input := false
+## Steamers currently carried (mirrored on the visual steamer stack).
+var steamer_count := 0:
+	set(value):
+		steamer_count = clampi(value, 0, 5)
+		if _visual != null:
+			_visual.set_steamer_count(steamer_count)
 
-var _visual_root: Node3D
+var _visual: VehicleVisual
 
 
 func _ready() -> void:
 	floor_snap_length = ground_snap_length
 	_build_visuals()
+	steamer_count = start_steamers
 	reset_to_spawn()
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if not is_player_controlled:
+		return
 	if event.is_action_pressed("reset_scooter"):
 		get_viewport().set_input_as_handled()
 		reset_to_spawn()
+
+
+func _process(delta: float) -> void:
+	if _visual != null:
+		_visual.update_visual(delta, speed, steer_input, throttle_input)
 
 
 func _physics_process(delta: float) -> void:
@@ -92,6 +122,8 @@ func reset_to_spawn() -> void:
 
 
 func _read_input() -> void:
+	if not is_player_controlled:
+		return
 	# W / Up = forward, S / Down = brake then reverse.
 	throttle_input = Input.get_axis("brake_reverse", "accelerate")
 	# A / Left = left, D / Right = right. Positive steer_input means right.
@@ -162,85 +194,14 @@ func _move(delta: float) -> void:
 	move_and_slide()
 
 
-# --- Placeholder scooter model (original low-poly boxes/cylinders) ----------
+# --- Procedural toon scooter, rider and steamer stack ------------------------
 
 func _build_visuals() -> void:
-	_visual_root = Node3D.new()
-	_visual_root.name = "Visual"
-	add_child(_visual_root)
-
-	var body_mat := _make_material(Color("#d94f3d"), 0.65)
-	var deck_mat := _make_material(Color("#3a3f47"), 0.8)
-	var seat_mat := _make_material(Color("#3b2d26"), 0.85)
-	var metal_mat := _make_material(Color("#9aa1a8"), 0.45)
-	var tire_mat := _make_material(Color("#24262b"), 0.9)
-	var hub_mat := _make_material(Color("#b8bec6"), 0.5)
-	var headlight_mat := _make_emissive_material(Color("#ffe08a"), 1.4)
-	var taillight_mat := _make_emissive_material(Color("#ff5a3c"), 0.9)
-
-	_add_box("Deck", Vector3(0.42, 0.10, 1.12), Vector3(0.0, 0.30, 0.02), deck_mat)
-	_add_box("Body", Vector3(0.48, 0.34, 0.74), Vector3(0.0, 0.52, 0.22), body_mat)
-	_add_box("Seat", Vector3(0.42, 0.10, 0.62), Vector3(0.0, 0.74, 0.24), seat_mat)
-	_add_box("FrontShield", Vector3(0.46, 0.56, 0.16), Vector3(0.0, 0.64, -0.52), body_mat)
-	_add_box("SteeringColumn", Vector3(0.10, 0.42, 0.10), Vector3(0.0, 0.86, -0.58), metal_mat, Vector3(-12.0, 0.0, 0.0))
-	_add_box("Handlebar", Vector3(0.76, 0.07, 0.07), Vector3(0.0, 1.06, -0.62), metal_mat)
-	_add_box("Headlight", Vector3(0.20, 0.14, 0.06), Vector3(0.0, 0.92, -0.62), headlight_mat)
-	_add_box("TailLight", Vector3(0.20, 0.08, 0.05), Vector3(0.0, 0.62, 0.60), taillight_mat)
-	_add_wheel("FrontWheel", Vector3(0.0, 0.28, -0.62), tire_mat, hub_mat)
-	_add_wheel("RearWheel", Vector3(0.0, 0.28, 0.60), tire_mat, hub_mat)
-
-
-func _add_box(node_name: String, size: Vector3, pos: Vector3, mat: Material, rot_degrees := Vector3.ZERO) -> void:
-	var mesh := BoxMesh.new()
-	mesh.size = size
-	var instance := MeshInstance3D.new()
-	instance.name = node_name
-	instance.mesh = mesh
-	instance.material_override = mat
-	instance.position = pos
-	instance.rotation_degrees = rot_degrees
-	_visual_root.add_child(instance)
-
-
-func _add_wheel(node_name: String, pos: Vector3, tire_mat: Material, hub_mat: Material) -> void:
-	var tire_mesh := CylinderMesh.new()
-	tire_mesh.top_radius = 0.28
-	tire_mesh.bottom_radius = 0.28
-	tire_mesh.height = 0.16
-	tire_mesh.radial_segments = 16
-	var tire := MeshInstance3D.new()
-	tire.name = node_name
-	tire.mesh = tire_mesh
-	tire.material_override = tire_mat
-	tire.position = pos
-	tire.rotation_degrees = Vector3(0.0, 0.0, 90.0)
-	_visual_root.add_child(tire)
-
-	var hub_mesh := CylinderMesh.new()
-	hub_mesh.top_radius = 0.13
-	hub_mesh.bottom_radius = 0.13
-	hub_mesh.height = 0.18
-	hub_mesh.radial_segments = 12
-	var hub := MeshInstance3D.new()
-	hub.name = node_name + "Hub"
-	hub.mesh = hub_mesh
-	hub.material_override = hub_mat
-	hub.position = pos
-	hub.rotation_degrees = Vector3(0.0, 0.0, 90.0)
-	_visual_root.add_child(hub)
-
-
-func _make_material(color: Color, roughness: float) -> StandardMaterial3D:
-	var material := StandardMaterial3D.new()
-	material.albedo_color = color
-	material.roughness = roughness
-	material.metallic = 0.0
-	return material
-
-
-func _make_emissive_material(color: Color, energy: float) -> StandardMaterial3D:
-	var material := _make_material(color, 0.4)
-	material.emission_enabled = true
-	material.emission = color
-	material.emission_energy_multiplier = energy
-	return material
+	_visual = VehicleVisual.new()
+	_visual.name = "Visual"
+	_visual.body_color = body_color
+	_visual.accent_color = accent_color
+	_visual.jacket_color = jacket_color
+	_visual.helmet_color = helmet_color
+	_visual.skin_color = skin_color
+	add_child(_visual)
