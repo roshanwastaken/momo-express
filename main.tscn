@@ -1,23 +1,104 @@
-[gd_scene load_steps=3 format=3]
+[gd_scene format=3 uid="uid://dcghervyerepj"]
+
+[ext_resource type="Script" uid="uid://b3q1kj1f1406w" path="res://scripts/follow_camera.gd" id="1_h2yge"]
+[ext_resource type="Material" uid="uid://dcqivy6fne33n" path="res://materials/wall.tres" id="2_1bvp3"]
+[ext_resource type="PackedScene" uid="uid://bdiqd1yqj76hn" path="res://scenes/scooter.tscn" id="3_lquwl"]
+
+[sub_resource type="BoxMesh" id="BoxMesh_road"]
+size = Vector3(8, 0.2, 60)
 
 [sub_resource type="StandardMaterial3D" id="StandardMaterial3D_road"]
 albedo_color = Color(0.541176, 0.541176, 0.564706, 1)
 roughness = 0.9
 
-[sub_resource type="BoxMesh" id="BoxMesh_road"]
+[sub_resource type="BoxShape3D" id="BoxShape3D_7mycd"]
 size = Vector3(8, 0.2, 60)
 
-[node name="Main" type="Node3D"]
+[sub_resource type="BoxShape3D" id="BoxShape3D_272bh"]
+size = Vector3(0.5, 1.2, 61)
 
-[node name="Road" type="MeshInstance3D" parent="."]
-position = Vector3(0, -0.1, 0)
+[sub_resource type="BoxShape3D" id="BoxShape3D_5vw27"]
+size = Vector3(0.5, 1.2, 61)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_kek77"]
+size = Vector3(9, 1.2, 0.5)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_4c57u"]
+size = Vector3(9, 1.2, 0.5)
+
+[sub_resource type="BoxMesh" id="BoxMesh_efxa6"]
+size = Vector3(0.5, 1.2, 61)
+
+[sub_resource type="BoxMesh" id="BoxMesh_dg77c"]
+size = Vector3(0.5, 1.2, 61)
+
+[sub_resource type="BoxMesh" id="BoxMesh_ycdy4"]
+size = Vector3(9, 1.2, 0.5)
+
+[sub_resource type="BoxMesh" id="BoxMesh_w48qg"]
+size = Vector3(9, 1.2, 0.5)
+
+[node name="Main" type="Node3D" unique_id=713324193]
+
+[node name="Road" type="MeshInstance3D" parent="." unique_id=1927774488]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.1, 0)
 mesh = SubResource("BoxMesh_road")
 surface_material_override/0 = SubResource("StandardMaterial3D_road")
 
-[node name="Sun" type="DirectionalLight3D" parent="."]
-rotation = Vector3(-0.8726646, -0.5235988, 0)
+[node name="Sun" type="DirectionalLight3D" parent="." unique_id=2063934478]
+transform = Transform3D(0.8660254, 0.3830222, -0.32139382, 0, 0.64278764, 0.7660444, 0.5, -0.6634139, 0.5566704, 0, 0, 0)
 shadow_enabled = true
 
-[node name="Camera" type="Camera3D" parent="."]
-position = Vector3(0, 6, 12)
-rotation = Vector3(-0.34906584, 0, 0)
+[node name="Camera" type="Camera3D" parent="." unique_id=1709811611]
+transform = Transform3D(1, 0, 0, 0, 0.9396926, 0.34202012, 0, -0.34202012, 0.9396926, 0, 6, 12)
+current = true
+fov = 60.0
+script = ExtResource("1_h2yge")
+target_path = NodePath("../Scooter")
+
+[node name="RoadBody" type="StaticBody3D" parent="." unique_id=268305149]
+
+[node name="RoadShape" type="CollisionShape3D" parent="RoadBody" unique_id=501696545]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.1, 0)
+shape = SubResource("BoxShape3D_7mycd")
+
+[node name="Walls" type="StaticBody3D" parent="." unique_id=1972627117]
+
+[node name="LeftWall" type="CollisionShape3D" parent="Walls" unique_id=2060816123]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -4.25, 0.6, 0)
+shape = SubResource("BoxShape3D_272bh")
+
+[node name="RightWall" type="CollisionShape3D" parent="Walls" unique_id=1779524592]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 4.25, 0.6, 0)
+shape = SubResource("BoxShape3D_5vw27")
+
+[node name="FarWall" type="CollisionShape3D" parent="Walls" unique_id=403917182]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.6, -30.25)
+shape = SubResource("BoxShape3D_kek77")
+
+[node name="SpawnWall" type="CollisionShape3D" parent="Walls" unique_id=1626412866]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.6, 30.25)
+shape = SubResource("BoxShape3D_4c57u")
+
+[node name="LeftWallMesh" type="MeshInstance3D" parent="Walls" unique_id=2113539969]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -4.25, 0.6, 0)
+material_override = ExtResource("2_1bvp3")
+mesh = SubResource("BoxMesh_efxa6")
+
+[node name="RightWallMesh" type="MeshInstance3D" parent="Walls" unique_id=53374993]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 4.25, 0.6, 0)
+material_override = ExtResource("2_1bvp3")
+mesh = SubResource("BoxMesh_dg77c")
+
+[node name="FarWallMesh" type="MeshInstance3D" parent="Walls" unique_id=709774433]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.6, -30.25)
+material_override = ExtResource("2_1bvp3")
+mesh = SubResource("BoxMesh_ycdy4")
+
+[node name="SpawnWallMesh" type="MeshInstance3D" parent="Walls" unique_id=660065475]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.6, 30.25)
+material_override = ExtResource("2_1bvp3")
+mesh = SubResource("BoxMesh_w48qg")
+
+[node name="Scooter" parent="." unique_id=1392581817 instance=ExtResource("3_lquwl")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.03, 20)

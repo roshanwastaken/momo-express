@@ -1,0 +1,13 @@
+[gd_scene format=3 uid="uid://bdiqd1yqj76hn"]
+
+[ext_resource type="Script" uid="uid://dig0xafys2g4" path="res://scripts/scooter.gd" id="1_q688l"]
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_m4enb"]
+size = Vector3(0.72, 1.1, 1.8)
+
+[node name="Scooter" type="CharacterBody3D" unique_id=1392581817]
+script = ExtResource("1_q688l")
+
+[node name="CollisionShape" type="CollisionShape3D" parent="." unique_id=1007681988]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.55, 0)
+shape = SubResource("BoxShape3D_m4enb")
