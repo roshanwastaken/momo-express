@@ -1,4 +1,4 @@
 Project: "Momo Express" rebuild in Godot 4.8 (standard, GDScript, Compatibility renderer), Windows, 8GB RAM, at D:\Godot\momo-express. The old Three.js version is separate; don't touch it.
 Game: 3-minute scooter delivery brawl in Kathmandu. Riders carry momo steamers that fall off, deliver them and kick each other. Occasional funny Neplish/Hinglish lines. Later: vs AI, multiplayer, web and mobile, custom characters.
-How we work: I'm learning and write the hard parts myself. Mentor me: explain, review, debug. Don't edit files or scenes unless I ask. One small step at a time.
+How we work: one small step at a time. The agent builds each step directly in the project (Godot MCP when connected; otherwise direct file edits verified by running the Godot CLI), explains in 2-3 lines what it did, then waits for me to test. Commit each step with a Conventional Commit only after I confirm it works. Keep gameplay tuning values (scooter driving feel, etc.) clearly exposed so I can tune them myself.
 First milestone: grey test street, fun scooter, one momo pickup, one drop point, one kick.
