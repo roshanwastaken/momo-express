@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/modules/stupa_builder.gd" id="1_s"]
+
+[node name="Stupa" type="StaticBody3D"]
+script = ExtResource("1_s")
