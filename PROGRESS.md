@@ -58,43 +58,65 @@ in Godot 4.8, GDScript, Compatibility renderer, 60 FPS on an 8 GB PC.
   steamer count 5→2, non-player scooter driving from external inputs) and rendered
   close-ups (`scenes/dev_scooter_preview.tscn`: front, side, rear, stack, rival, chase).
 
-## In progress (uncommitted WIP state)
-
-### Priority 5 — Gameplay (foundation committed as WIP; not playable yet)
-
-Foundation laid, verified headless where noted:
-
+### Priority 5 — Gameplay foundation & full match (first pass)
 - `scripts/waypoint_graph.gd` (`WaypointGraph`): all 81 road-grid nodes + extra
-  nodes (restock pad, temple, bazaar), direction-aware Dijkstra with turn
-  penalties (port of the web game's AI route search). Verified headless: 84
-  nodes, 92 edges; a 0.9 m sphere sweep over every edge found 5 blocked
-  approach lines, so `MapData.EXTRA_EDGES` was pruned to collision-free links
-  (temple from n:5,2; bazaar from n:7,6 / n:7,8; restock from n:4,4 / n:3,4).
-  Sample routes print correctly (restock→temple 59.7 m, restock→bazaar 104.1 m).
-- `scripts/lang.gd` (`Lang`): bilingual Neplish/Hinglish lookup from
-  `data/*.json` with `{placeholder}` formatting and meme lines; a few missing
-  HUD/menu keys were added to both JSON bundles.
+  pad nodes (restock pad, temple, bazaar), direction-aware Dijkstra with turn
+  penalties (port of the web game's AI route search). Pads may only start or end
+  a route (never transit), so the kiosk forecourt does not pull passing routes.
 - `scripts/sfx.gd` (`Sfx`): fully procedural sound kit (engine loop, horn, kick/
   throw whooshes, hit thump, delivery/restock arpeggios, UI blips) synthesized
   into `AudioStreamWAV`s — no audio files needed. Not yet listened to in-game.
-- `scripts/scooter.gd`: gameplay plumbing added — `speed_scale` (AI difficulty),
+- `scripts/scooter.gd`: gameplay plumbing — `speed_scale` (AI difficulty),
   knockback (`apply_knock` + `knock_velocity` decay), `teleport_to` (AI stuck
-  rescue), `set_racing` (freeze during menu/pause/result), wall-crash detection
-  (`crashed` signal, natural steamer-loss hook), R-reset now guarded while
-  frozen. Driving exports unchanged and still Inspector-tunable.
-- `scripts/vehicle_visual.gd`: `play_kick(side)` swings a boot mesh out (kick
-  animation) and `jolt()` shakes rider + steamer stack on hits.
-- `scripts/follow_camera.gd`: rewritten — raycast wall avoidance (no clipping
-  through buildings), impact shake with decay, and a slow menu-orbit mode.
-- Spawn points in `map_data.gd` moved onto the main road (`(-20, 0)` / `(-26, 2.4)`,
-  facing west) so both riders start on tarmac.
-- New input actions in `project.godot`: `kick_left` (Q), `kick_right` (E),
-  `throw_momo` (F), `horn` (H), `pause_game` (Esc) — all `"device": -1`.
+  rescue), `set_racing`, manual `simulate(dt)` stepping by the match, measured
+  `ground_speed` (for AI stuck detection), wall-crash detection (`crashed`
+  signal). Driving exports still Inspector-tunable.
+- `scripts/vehicle_visual.gd`: `play_kick(side)` boot swing and `jolt()` stack
+  shake on hits. `scripts/follow_camera.gd`: wall avoidance via raycasts, impact
+  shake, menu orbit.
+- `scripts/momo_projectile.gd` (`MomoProjectile`): thrown steamer with basket
+  mesh, pulsing gold marker, ballistic arc and ground bounce.
+- `scripts/ai_driver.gd` (`AiDriver`): waypoint driver ported from `ai.ts` —
+  deliver / restock / recover states, latched restock apron point, corner-aware
+  speed plan, slow approach & hold parking, difficulty presets (easy/normal/
+  hard) exposed as `@export` tunables, combat timers, stuck detection, stuck
+  rescue teleport. Fixed replan U-turn thrash by skipping a start waypoint the
+  rider has already passed.
+- `scripts/game.gd` (`Game`): full Vs-AI match — menu → playing → paused →
+  result, manual fixed-step simulation for exact hit-stop/slow-mo, kick / throw
+  / horn combat with invulnerability window, shared rotating delivery point +
+  beacon (rotates on handover or every `delivery_rotate_seconds`), Momo Mahal
+  restock apron, crash steamer loss, scoring, crash/HUD FX pool, toasts, match
+  clock, test hooks. All match/combat/restock/delivery numbers are `@export`s.
+  Text and meme lines come from `data/hinglish.json` only (Hinglish-only for now;
+  `data/neplish.json` and `scripts/lang.gd` are kept but unused).
+- `scripts/ui.gd` (`GameUI`): bare placeholder UI for now (default Godot controls;
+  to be replaced by the new "momo shop order counter" design).
+- `main.tscn` rewired: `Main` (Game) → `World`, `Player`, `Rival`, `Camera`,
+  `Sfx`, `AI`, `Beacon`, `Projectiles`, `UI`.
+- `map_data.gd`: default delivery auto-rotate raised from 14 s to 30 s because
+  this map is much larger than the web prototype's ring (exported/tunable).
+- Input actions in `project.godot` (all `"device": -1`): driving + `kick_left` (Q),
+  `kick_right` (E), `throw_momo` (F), `horn` (H), `pause_game` (Esc). Spawns sit
+  on the main road (`(-20, 0)` / `(-26, 2.4)`), facing west.
+- Verified headless: 59/59 scripted rules checks (driving, restock, delivery,
+  kick left/right + invulnerability, throw hit/miss/empty, horn, wall-crash loss,
+  pause/resume, finish, win/lose/draw, difficulty presets, restart) and three
+  full 120 s matches (easy/normal/hard) finishing with AI deliveries, kicks and
+  throws. Main scene renders in Compatibility (movie mode, 4.7 ms GPU/frame).
+  A full-window playtest with real input and the visual UI pass are still to come.
 
-Still to do for Priority 5: `ai_driver.gd` (port of the web AI states), thrown
-momo projectiles, match rules in `game.gd` (score/timer/restock/delivery/hit-stop),
-custom UI (menu/HUD/pause/result), rewritten `main.tscn` wiring it all together,
-then headless match simulation + rendered screenshots.
+## Next — Momo shop "order counter" UI (planned, not started)
+- Replace the placeholder UI. Direction: hand-painted tin signboard menu and torn
+  paper order slips on a wooden counter; rubber-stamped / taped buttons; tally
+  marks or stamps for score; kitchen clock timer; drawn steamers; order slip +
+  arrow for the delivery target. Hand-drawn textures/icons (SVG/PNG, credited),
+  hand-lettered display font + readable body font (OFL, Latin/Hinglish), ink
+  black + paper cream + one red + one blue, slightly uneven edges/rotations, no
+  gradients/glows/pills/card grids/emojis/default theme. HUD small in the corners
+  and touch-ready. Hinglish only, no language toggle.
+- Screenshot the main menu and HUD for user approval first; pause, results and
+  settings come after that OK.
 
 ## Verification notes
 

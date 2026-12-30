@@ -224,7 +224,6 @@ reset_scooter={
 "script": null
 )]
 }
-
 kick_left={
 "deadzone": 0.2,
 "events": [Object(InputEventKey,

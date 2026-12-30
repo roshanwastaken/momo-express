@@ -72,7 +72,11 @@ signal crashed(intensity: float)
 @export var skin_color := Color("#b97850")
 
 ## Current signed speed along the scooter's forward axis (m/s, negative = reverse).
+## This is the throttle-integrated driving speed; it stays high if pushing a wall.
 var speed := 0.0
+## Measured forward speed along the ground from actual displacement (m/s).
+## Drops to ~0 when wedged against a wall, so the AI can detect being stuck.
+var ground_speed := 0.0
 ## Last read inputs, exposed for debugging and tests.
 var throttle_input := 0.0
 var steer_input := 0.0
@@ -86,6 +90,11 @@ var steamer_count := 0:
 
 ## Extra sideways/backward push from combat hits; decays over time.
 var knock_velocity := Vector3.ZERO
+## True while a match is running. Menus/pause/result set this false to freeze the scooter.
+var racing := true
+## When true the scooter steps itself in _physics_process (tests, previews).
+## The match script turns this off and calls simulate() so it can run hit-stop and slow-mo.
+var auto_simulate := true
 
 var _visual: VehicleVisual
 var _crash_cooldown := 0.0
@@ -99,7 +108,7 @@ func _ready() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if not is_player_controlled or not is_physics_processing():
+	if not is_player_controlled or not racing:
 		return
 	if event.is_action_pressed("reset_scooter"):
 		get_viewport().set_input_as_handled()
@@ -112,6 +121,15 @@ func _process(delta: float) -> void:
 
 
 func _physics_process(delta: float) -> void:
+	if auto_simulate:
+		simulate(delta)
+
+
+## Advance one driven step. Called from _physics_process when auto_simulate is on,
+## or directly by the match script (so it can scale/freeze simulation time).
+func simulate(delta: float) -> void:
+	if not racing:
+		return
 	_crash_cooldown = maxf(_crash_cooldown - delta, 0.0)
 	_read_input()
 	_update_speed(delta)
@@ -125,7 +143,8 @@ func _physics_process(delta: float) -> void:
 
 ## Enable/disable driving physics (countdown, pause and result screens freeze the scooter).
 func set_racing(active: bool) -> void:
-	set_physics_process(active)
+	racing = active
+	set_physics_process(active and auto_simulate)
 	if not active:
 		throttle_input = 0.0
 		steer_input = 0.0
@@ -133,6 +152,7 @@ func set_racing(active: bool) -> void:
 		velocity = Vector3.ZERO
 		knock_velocity = Vector3.ZERO
 		speed = 0.0
+		ground_speed = 0.0
 
 
 ## Teleport back to the spawn point at rest. R calls this too.
@@ -156,6 +176,7 @@ func teleport_to(pos: Vector2, yaw_rad: float) -> void:
 	velocity = Vector3.ZERO
 	knock_velocity = Vector3.ZERO
 	speed = 0.0
+	ground_speed = 0.0
 	throttle_input = 0.0
 	steer_input = 0.0
 	handbrake_input = false
@@ -258,7 +279,13 @@ func _move(delta: float) -> void:
 	else:
 		velocity.y -= gravity * delta
 
+	ground_speed = 0.0
+	var before_x := global_position.x
+	var before_z := global_position.z
 	move_and_slide()
+	var moved_x := global_position.x - before_x
+	var moved_z := global_position.z - before_z
+	ground_speed = (moved_x * forward.x + moved_z * forward.z) / maxf(delta, 0.0001)
 
 	# Natural stack loss on hard wall hits: if the scooter lost a lot of its
 	# intended speed against a wall this frame, emit crashed().

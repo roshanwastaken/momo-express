@@ -1,0 +1,557 @@
+class_name AiDriver
+extends Node
+## Waypoint-graph driver for the AI rival (ported from the web prototype's ai.ts).
+## It drives the same Scooter as the player: it only sets throttle / steer /
+## handbrake and queues the same kick / throw / horn actions the player can use.
+##
+## Difficulty presets fill the exported tunables below; after a preset is applied
+## (or if you just edit the values in the Inspector) every number stays live.
+
+const PRESETS := {
+	"easy": {
+		"speed_scale": 0.78,
+		"steer_gain": 1.25,
+		"throttle": 0.78,
+		"restock_at": 1,
+		"kick_every": 3.2,
+		"throw_every": 4.8,
+		"aggression": 0.3,
+		"stuck_time": 2.4,
+		"look_ahead": 2.4,
+	},
+	"normal": {
+		"speed_scale": 0.92,
+		"steer_gain": 1.65,
+		"throttle": 0.92,
+		"restock_at": 1,
+		"kick_every": 2.1,
+		"throw_every": 3.4,
+		"aggression": 0.6,
+		"stuck_time": 1.6,
+		"look_ahead": 3.0,
+	},
+	"hard": {
+		"speed_scale": 1.0,
+		"steer_gain": 2.05,
+		"throttle": 1.0,
+		"restock_at": 2,
+		"kick_every": 1.3,
+		"throw_every": 2.2,
+		"aggression": 0.95,
+		"stuck_time": 1.15,
+		"look_ahead": 3.6,
+	},
+}
+
+@export_group("Difficulty")
+## Active preset name (shown in the menu). Changing it via set_difficulty() loads
+## that preset into the tunables below.
+@export_enum("easy", "normal", "hard") var difficulty: String = "normal"
+
+@export_group("Preset Tunables")
+## Top-speed multiplier applied to the rival scooter.
+@export_range(0.3, 1.5, 0.01) var speed_scale: float = 0.92
+## How hard the rival steers toward the next waypoint.
+@export_range(0.2, 4.0, 0.05) var steer_gain: float = 1.65
+## Max throttle fraction the rival dares to use.
+@export_range(0.3, 1.0, 0.01) var throttle: float = 0.92
+## Head to Momo Mahal to restock once this many (or fewer) steamers remain.
+@export_range(0, 5, 1) var restock_at: int = 1
+## Average seconds between kick attempts.
+@export_range(0.2, 10.0, 0.05) var kick_every: float = 2.1
+## Average seconds between throw attempts.
+@export_range(0.2, 10.0, 0.05) var throw_every: float = 3.4
+## 0..1: higher = attacks more readily and throws the last steamer.
+@export_range(0.0, 1.0, 0.01) var aggression: float = 0.6
+## Seconds without speed before the rival tries to reverse out.
+@export_range(0.3, 6.0, 0.05) var stuck_time: float = 1.6
+## Waypoint reach radius for the route follower (metres).
+@export_range(1.0, 8.0, 0.1) var look_ahead: float = 3.0
+
+@export_group("Route & Speed Plan")
+## Cruise speed = top speed * speed_scale * this factor.
+@export_range(0.3, 1.0, 0.01) var cruise_factor: float = 0.72
+## Never plan to roll slower than this while following the route.
+@export var min_cruise_speed: float = 2.4
+## Heading error (radians) that starts easing the speed down.
+@export var error_slow_start: float = 0.16
+## Fraction of cruise speed removed at a 1.5 rad heading error.
+@export_range(0.1, 1.0, 0.01) var error_slow_factor: float = 0.86
+## Upcoming bends sharper than this (radians) are taken slowly.
+@export var corner_start_angle: float = 0.45
+## Speed at the sharpest corner before corner_brake is applied.
+@export var corner_speed: float = 4.0
+## How much further the corner speed drops at a full 1.25 rad extra turn.
+@export var corner_brake: float = 1.25
+## Braking distance before a bend: base + |speed| * multiplier.
+@export var corner_lookahead_base: float = 2.8
+@export var corner_lookahead_speed: float = 1.0
+## Slow-approach easing: start at this distance, ease over 2.8 m to 1.8 m/s.
+@export var slow_approach_distance: float = 3.4
+@export var slow_approach_min: float = 1.8
+@export var slow_approach_gain: float = 4.5
+## Parked-hold radius from the final restock apron point / delivery point.
+@export var restock_hold_radius: float = 1.0
+@export var delivery_hold_radius: float = 0.55
+## Seconds between route replans for the same goal.
+@export var replan_interval: float = 0.55
+## Seconds spent reversing out when stuck.
+@export var recover_time: float = 1.15
+
+@export_group("Restock Apron")
+## If knocked further than this from the shop, re-aim the apron point...
+@export var restock_reaim_distance: float = 8.0
+## ...when the new bearing differs by more than this many radians.
+@export var restock_reaim_angle: float = 0.6
+
+@export_group("Combat")
+## Only kick when the victim is at most kick_range * this far away.
+@export_range(0.5, 1.0, 0.01) var kick_reach_factor: float = 0.94
+## Throwing is considered only inside this distance band (metres).
+@export var throw_min_distance: float = 2.8
+@export var throw_max_distance: float = 16.0
+## Forward-dot threshold before throwing.
+@export_range(0.0, 1.0, 0.01) var throw_facing_dot: float = 0.82
+## Harass-steering window: nudge toward a rival closer than kick_range * this.
+@export_range(1.0, 2.0, 0.01) var harass_range_factor: float = 1.15
+## Initial combat timers after a reset (seconds).
+@export var kick_start_delay: float = 1.5
+@export var throw_start_delay: float = 2.5
+@export var horn_start_delay: float = 4.0
+
+var state: String = "deliver"
+var pending_actions: Array[String] = []
+
+var _self: Scooter
+var _opponent: Scooter
+var _graph: WaypointGraph
+
+var _path: Array = []
+var _path_index: int = 0
+var _goal_key: String = ""
+var _goal := Vector2.ZERO
+var _has_goal: bool = false
+var _replan_timer: float = 0.0
+var _restock_angle: float = 0.0
+
+var _stuck_timer: float = 0.0
+var _recover_timer: float = 0.0
+var _recover_steer: float = 1.0
+var _recover_count: int = 0
+var _clean_timer: float = 0.0
+
+var _kick_timer: float = 0.0
+var _throw_timer: float = 0.0
+var _horn_timer: float = 0.0
+
+var _throttle: float = 0.0
+var _steer: float = 0.0
+var _brake: bool = false
+
+
+func configure(self_scooter: Scooter, opponent_scooter: Scooter, graph: WaypointGraph) -> void:
+	_self = self_scooter
+	_opponent = opponent_scooter
+	_graph = graph
+	reset()
+
+
+## Load one of the three difficulty presets into the exported tunables.
+func set_difficulty(preset_name: String) -> void:
+	if not PRESETS.has(preset_name):
+		preset_name = "normal"
+	difficulty = preset_name
+	var p: Dictionary = PRESETS[preset_name]
+	speed_scale = float(p["speed_scale"])
+	steer_gain = float(p["steer_gain"])
+	throttle = float(p["throttle"])
+	restock_at = int(p["restock_at"])
+	kick_every = float(p["kick_every"])
+	throw_every = float(p["throw_every"])
+	aggression = float(p["aggression"])
+	stuck_time = float(p["stuck_time"])
+	look_ahead = float(p["look_ahead"])
+
+
+func reset() -> void:
+	_throttle = 0.0
+	_steer = 0.0
+	_brake = false
+	pending_actions.clear()
+	state = "deliver"
+	_path = []
+	_path_index = 0
+	_goal_key = ""
+	_replan_timer = 0.0
+	_has_goal = false
+	_stuck_timer = 0.0
+	_recover_timer = 0.0
+	_recover_steer = 1.0
+	_recover_count = 0
+	_clean_timer = 0.0
+	_kick_timer = kick_start_delay
+	_throw_timer = throw_start_delay
+	_horn_timer = horn_start_delay
+	_apply_inputs()
+
+
+func press(action: String) -> void:
+	pending_actions.append(action)
+
+
+func clear_actions() -> void:
+	pending_actions.clear()
+
+
+## Take the queued actions for this tick and clear the buffer.
+func take_actions() -> Array[String]:
+	var out: Array[String] = pending_actions.duplicate()
+	pending_actions.clear()
+	return out
+
+
+## One AI decision tick. `ctx` carries the live match context:
+## delivery ({pos, id}), shop_inner, shop_outer, delivery_radius,
+## kick_range, kick_forward_reach, kick_ready, throw_ready, horn_ready.
+func think(dt: float, ctx: Dictionary) -> void:
+	if _self == null or _opponent == null or _graph == null:
+		return
+	var delivery: Dictionary = ctx["delivery"]
+	var delivery_pos: Vector3 = delivery["pos"]
+	var dlx := delivery_pos.x
+	var dlz := delivery_pos.z
+	var shop_inner := float(ctx.get("shop_inner", 0.0))
+	var shop_outer := float(ctx.get("shop_outer", MapData.RESTOCK_RADIUS))
+	var delivery_radius := float(ctx.get("delivery_radius", MapData.DELIVERY_RADIUS))
+	var kick_range := float(ctx.get("kick_range", 2.9))
+	var kick_forward_reach := float(ctx.get("kick_forward_reach", 2.4))
+	var kick_ready := bool(ctx.get("kick_ready", true))
+	var throw_ready := bool(ctx.get("throw_ready", true))
+	var horn_ready := bool(ctx.get("horn_ready", true))
+
+	_kick_timer = maxf(0.0, _kick_timer - dt)
+	_throw_timer = maxf(0.0, _throw_timer - dt)
+	_horn_timer = maxf(0.0, _horn_timer - dt)
+
+	var pos := _self_pos()
+	var yaw := _self.rotation.y
+	var shop := Vector2(MapData.RESTOCK_POS.x, MapData.RESTOCK_POS.z)
+
+	# --- State transitions ---
+	var dist_to_delivery := pos.distance_to(Vector2(dlx, dlz))
+	var at_delivery := dist_to_delivery <= delivery_radius
+	var empty := _self.steamer_count == 0
+	var low_cargo := _self.steamer_count <= restock_at
+	var needs_restock := empty or (low_cargo and not at_delivery)
+
+	if state == "recover":
+		_recover_timer -= dt
+		if _recover_timer <= 0.0:
+			var still_stuck := absf(_self.ground_speed) < 0.7
+			if still_stuck or _recover_count >= 3:
+				_teleport_to_waypoint()
+				return
+			state = "restock" if needs_restock else "deliver"
+			_stuck_timer = 0.0
+			_clean_timer = 0.0
+			_path = []
+			_replan_timer = 0.0
+			_goal_key = ""
+	elif needs_restock:
+		if state != "restock":
+			state = "restock"
+			_replan_timer = 0.0
+			_goal_key = ""
+			# Latch the apron point on the bearing we arrive from; re-aiming every
+			# frame would orbit the kiosk instead of pulling in to restock.
+			var d0 := pos - shop
+			_restock_angle = atan2(d0.y, d0.x)
+	elif state != "deliver":
+		state = "deliver"
+		_replan_timer = 0.0
+
+	if state == "recover":
+		_throttle = -1.0
+		_brake = false
+		# Reverse while swinging the bars to break free of a wall or corner.
+		_steer = _recover_steer
+		_apply_inputs()
+		return
+
+	# --- Pick destination ---
+	var shop_delta := pos - shop
+	var dist_to_shop := shop_delta.length()
+	if state == "restock":
+		# If a hit sent us far around the kiosk, re-aim the apron point from the
+		# new bearing; small corrections keep the latched point.
+		if dist_to_shop > restock_reaim_distance:
+			var bearing := atan2(shop_delta.y, shop_delta.x)
+			if absf(wrapf(bearing - _restock_angle, -PI, PI)) > restock_reaim_angle:
+				_restock_angle = bearing
+				_goal_key = ""
+		var r := (shop_inner + shop_outer) * 0.5
+		var px := shop.x + cos(_restock_angle) * r
+		var pz := shop.y + sin(_restock_angle) * r
+		_set_goal(px, pz, "shop", dt)
+	else:
+		_set_goal(dlx, dlz, "delivery:" + str(delivery.get("id", "")), dt)
+
+	# --- Follow route / steer to goal ---
+	var target := _next_waypoint_target()
+	var tdx := target.x - pos.x
+	var tdz := target.y - pos.y
+	var dist := Vector2(tdx, tdz).length()
+
+	var desired_steer := 0.0
+	var heading_error := 0.0
+	if dist > 0.25:
+		# Forward is (-sin yaw, -cos yaw); steering right lowers yaw.
+		var desired_yaw := atan2(-tdx, -tdz)
+		heading_error = wrapf(desired_yaw - yaw, -PI, PI)
+		desired_steer = clampf(-heading_error * steer_gain, -1.0, 1.0)
+
+	# Corner-aware speed plan: hard heading errors and bends are taken slowly so
+	# the stack stays upright and the scooter never pushes into a wall.
+	var abs_error := absf(heading_error)
+	var cruise := _self.max_speed * _self.speed_scale * cruise_factor
+	var target_speed := maxf(min_cruise_speed, cruise * (1.0 - error_slow_factor * minf(1.0, abs_error / 1.5)))
+	var upcoming := _upcoming_turn()
+	if float(upcoming["turn"]) > corner_start_angle:
+		var reach := corner_lookahead_base + absf(_self.speed) * corner_lookahead_speed
+		if float(upcoming["dist"]) < reach:
+			var sharp := clampf((float(upcoming["turn"]) - corner_start_angle) / 1.25, 0.0, 1.0)
+			var corner_speed_now := corner_speed - sharp * corner_brake
+			target_speed = minf(target_speed, corner_speed_now)
+
+	# Fight-steer: when the opponent is close and we're not parked, close in.
+	var new_throttle := throttle
+	var brake := false
+	var opp_delta := _opponent_pos() - pos
+	var opp_dist := opp_delta.length()
+	var in_restock_apron := dist_to_shop >= shop_inner - 0.08 and dist_to_shop <= shop_outer + 0.12
+	var in_restock_hold := state == "restock" and _has_goal and in_restock_apron and dist < restock_hold_radius
+	var in_delivery_hold := state == "deliver" and _has_goal and dist < delivery_hold_radius
+
+	if in_restock_hold or in_delivery_hold:
+		if _self.speed > 1.2:
+			new_throttle = -0.7
+		elif _self.speed > 0.35:
+			new_throttle = 0.0
+		else:
+			new_throttle = 0.0
+			brake = true
+	elif dist < slow_approach_distance:
+		# Slow approach: ease off early so the tower doesn't tip in a corner.
+		var ratio := clampf((dist - 0.6) / 2.8, 0.0, 1.0)
+		target_speed = minf(target_speed, slow_approach_gain * ratio + slow_approach_min)
+
+	if not (in_restock_hold or in_delivery_hold):
+		var cap := throttle
+		var speed_err := target_speed - _self.speed
+		if _self.speed < -0.35:
+			# Never keep reversing after a recovery finishes.
+			new_throttle = cap
+		elif speed_err < -0.55:
+			new_throttle = -0.9
+		elif speed_err > 0.55:
+			new_throttle = minf(cap, 0.45 + speed_err * 0.22)
+		else:
+			new_throttle = minf(cap, 0.14)
+
+	# Combat decisions: opportunistic, timer-gated by difficulty.
+	if opp_dist > 0.01 and not in_restock_hold and not in_delivery_hold:
+		var fwd := _forward()
+		var left := _left()
+		var ux := opp_delta.x / opp_dist
+		var uz := opp_delta.y / opp_dist
+		var f_dot := fwd.x * ux + fwd.y * uz
+		var l_dot := left.x * ux + left.y * uz
+
+		# Kick on either side when close enough and facing the victim.
+		if (
+			_kick_timer <= 0.0
+			and kick_ready
+			and opp_dist <= kick_range * kick_reach_factor
+			and f_dot * opp_dist <= kick_forward_reach
+			and (f_dot > -0.1 or opp_dist < 1.7)
+			and randf() < 0.35 + aggression * 0.65
+		):
+			press("kick_left" if l_dot >= 0.0 else "kick_right")
+			_kick_timer = kick_every * (0.75 + randf() * 0.5)
+
+		# Throw a momo at mid-range when the opponent is in front. Throwing the
+		# last steamer is allowed by the rules (and by this AI on hard).
+		var can_throw := _self.steamer_count > 0 and (
+			_self.steamer_count > 1 or aggression > 0.7 or opp_dist < 5.0
+		)
+		if (
+			can_throw
+			and _throw_timer <= 0.0
+			and throw_ready
+			and opp_dist > throw_min_distance
+			and opp_dist < throw_max_distance
+			and f_dot > throw_facing_dot
+			and randf() < 0.3 + aggression * 0.6
+		):
+			press("throw_momo")
+			_throw_timer = throw_every * (0.8 + randf() * 0.4)
+
+		# Harass steering: nudge toward the opponent for a side-kick chance,
+		# but only on gentle route sections so the AI never steers into a wall.
+		if (
+			opp_dist < kick_range * harass_range_factor
+			and kick_ready
+			and _kick_timer < 0.45
+			and absf(heading_error) < 0.7
+		):
+			var opp_yaw := atan2(-opp_delta.x, -opp_delta.y)
+			var opp_error := wrapf(opp_yaw - yaw, -PI, PI)
+			if absf(opp_error) < 1.1:
+				desired_steer = clampf(-opp_error * steer_gain, -1.0, 1.0)
+
+	# Occasional horn, more often when recovering.
+	if _horn_timer <= 0.0 and horn_ready:
+		press("horn")
+		_horn_timer = 9.0 + randf() * 9.0
+
+	_steer = desired_steer
+	_throttle = new_throttle
+	_brake = brake
+	_apply_inputs()
+
+	# --- Stuck detection ---
+	var holding := in_restock_hold or in_delivery_hold
+	var trying_to_move := _throttle > 0.25 and not _brake and not holding
+	var measured_speed := absf(_self.ground_speed)
+	if trying_to_move and measured_speed < 0.55:
+		_stuck_timer += dt
+	else:
+		_stuck_timer = maxf(0.0, _stuck_timer - dt * 1.5)
+	if trying_to_move and measured_speed > 1.5:
+		_clean_timer += dt
+		if _clean_timer > 3.0 and _recover_count > 0:
+			_recover_count = 0
+			_clean_timer = 0.0
+	if _stuck_timer > stuck_time:
+		_recover_count += 1
+		_stuck_timer = 0.0
+		_recover_timer = recover_time
+		_recover_steer = -1.0 if randf() < 0.5 else 1.0
+		state = "recover"
+		press("horn")
+
+
+# ---------------------------------------------------------------------------
+# Route planning helpers
+# ---------------------------------------------------------------------------
+
+func _self_pos() -> Vector2:
+	return Vector2(_self.global_position.x, _self.global_position.z)
+
+
+func _opponent_pos() -> Vector2:
+	return Vector2(_opponent.global_position.x, _opponent.global_position.z)
+
+
+func _forward() -> Vector2:
+	var yaw := _self.rotation.y
+	return Vector2(-sin(yaw), -cos(yaw))
+
+
+func _left() -> Vector2:
+	var yaw := _self.rotation.y
+	return Vector2(-cos(yaw), sin(yaw))
+
+
+func _apply_inputs() -> void:
+	if _self == null:
+		return
+	_self.throttle_input = _throttle
+	_self.steer_input = _steer
+	_self.handbrake_input = _brake
+
+
+## Distance to the waypoint we are steering toward and how sharply the route
+## bends once we pass it (radians, 0 = straight).
+func _upcoming_turn() -> Dictionary:
+	if _path_index >= _path.size() - 1:
+		return {"dist": INF, "turn": 0.0}
+	var cur_key := str(_path[_path_index])
+	var next_key := str(_path[_path_index + 1])
+	if not _graph.nodes.has(cur_key) or not _graph.nodes.has(next_key):
+		return {"dist": INF, "turn": 0.0}
+	var cur: Vector2 = _graph.pos(cur_key)
+	var nxt: Vector2 = _graph.pos(next_key)
+	var pos := _self_pos()
+	var in_yaw := atan2(-(cur.x - pos.x), -(cur.y - pos.y))
+	var out_yaw := atan2(-(nxt.x - cur.x), -(nxt.y - cur.y))
+	return {"dist": pos.distance_to(cur), "turn": absf(wrapf(out_yaw - in_yaw, -PI, PI))}
+
+
+func _set_goal(x: float, z: float, key: String, dt: float) -> void:
+	_goal = Vector2(x, z)
+	_has_goal = true
+	_replan_timer -= dt
+	if _goal_key == key and _replan_timer > 0.0:
+		return
+	_goal_key = key
+	_replan_timer = replan_interval
+	_plan_route()
+
+
+func _plan_route() -> void:
+	var pos := _self_pos()
+	var start_key := _graph.nearest_key(pos)
+	var end_key := _graph.nearest_key(_goal)
+	var nodes := _graph.find_path(start_key, end_key, pos, _self.rotation.y, look_ahead)
+	if nodes.is_empty():
+		_path = []
+		_path_index = 0
+		return
+	var start_pos: Vector2 = _graph.pos(start_key)
+	var d0 := start_pos.distance_to(pos)
+	_path = nodes
+	# Skip the start node when we're already near it, or when we have clearly
+	# passed it on the way to the next waypoint (replans happen mid-leg).
+	var passed := d0 >= look_ahead and (start_pos - pos).dot(_forward()) < 0.0
+	_path_index = 1 if ((d0 < look_ahead or passed) and _path.size() > 1) else 0
+
+
+func _next_waypoint_target() -> Vector2:
+	var pos := _self_pos()
+	while _path_index < _path.size():
+		var key := str(_path[_path_index])
+		if not _graph.nodes.has(key):
+			_path_index += 1
+			continue
+		var node: Vector2 = _graph.pos(key)
+		var d := node.distance_to(pos)
+		var is_last := _path_index == _path.size() - 1
+		var reach := minf(look_ahead, 2.2) if is_last else look_ahead
+		if d <= reach:
+			_path_index += 1
+			continue
+		return node
+	return _goal
+
+
+func _teleport_to_waypoint() -> void:
+	var pos := _self_pos()
+	var key := _graph.nearest_key(pos)
+	var wp: Vector2 = _graph.pos(key)
+	# Face toward the next route node (or goal) so it doesn't immediately re-stick.
+	var target := _goal
+	if _path_index < _path.size() and _graph.nodes.has(str(_path[_path_index])):
+		target = _graph.pos(str(_path[_path_index]))
+	var yaw := atan2(-(target.x - wp.x), -(target.y - wp.y))
+	_self.teleport_to(wp, yaw)
+	_recover_count = 0
+	_stuck_timer = 0.0
+	_recover_timer = 0.0
+	_replan_timer = 0.0
+	state = "restock" if (_self.steamer_count == 0 or _self.steamer_count <= restock_at) else "deliver"
+	pending_actions.clear()
+	_throttle = 0.0
+	_steer = 0.0
+	_brake = false
+	_apply_inputs()

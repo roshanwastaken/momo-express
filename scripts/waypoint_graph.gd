@@ -8,6 +8,9 @@ extends RefCounted
 
 var nodes: Dictionary = {}      ## key -> Vector2(x, z)
 var edges: Dictionary = {}      ## key -> Array[String] neighbour keys
+## Off-grid pad nodes (restock forecourt, temple, bazaar). Routes may start or
+## end on a pad, but never use one as a through-waypoint.
+var pads: Dictionary = {}
 
 
 func _init() -> void:
@@ -17,6 +20,7 @@ func _init() -> void:
 func build() -> void:
 	nodes.clear()
 	edges.clear()
+	pads.clear()
 	# Grid nodes: every combination of column and row coordinate.
 	for col in range(MapData.XS.size()):
 		for row in range(MapData.ZS.size()):
@@ -33,6 +37,7 @@ func build() -> void:
 	for key in MapData.EXTRA_NODES.keys():
 		var p: Vector2 = MapData.EXTRA_NODES[key]
 		add_node(key, p)
+		pads[key] = true
 	# Extra edges: [from_key, to_key, ai_allowed].
 	for e in MapData.EXTRA_EDGES:
 		if bool(e[2]):
@@ -122,6 +127,9 @@ func find_path(start_key: String, end_key: String, from_pos: Vector2, yaw: float
 		for next_id in edges[cur_id]:
 			if not nodes.has(next_id):
 				continue
+			# Pads are dead ends: only enter one when it is the destination.
+			if pads.has(next_id) and next_id != end_key:
+				continue
 			var next_p: Vector2 = nodes[next_id]
 			var yaw_in := 0.0
 			var yaw_out := atan2(-(next_p.x - cur_p.x), -(next_p.y - cur_p.y))
@@ -134,12 +142,11 @@ func find_path(start_key: String, end_key: String, from_pos: Vector2, yaw: float
 			else:
 				var pp: Vector2 = nodes[prev_id]
 				yaw_in = atan2(-(cur_p.x - pp.x), -(cur_p.y - pp.y))
+			# First move is compared against the rider's current heading,
+			# matching the reference AI route planner.
 			var turn := wrapf(yaw_out - yaw_in, -PI, PI)
 			if prev_id == "@":
-				if d0 < look_ahead:
-					turn = wrapf(yaw_out - yaw, -PI, PI)
-				else:
-					turn = wrapf(yaw_out - yaw_in, -PI, PI)
+				turn = wrapf(yaw_out - yaw, -PI, PI)
 			var leg := 0.0
 			if prev_id == "@" and d0 < look_ahead:
 				leg = from_pos.distance_to(next_p)
@@ -161,10 +168,13 @@ func _turn_penalty(turn: float) -> float:
 	return cost
 
 
-func _reconstruct(end_state: String, prev: Dictionary, start_state: String) -> Array:
+## Builds the full route including the start node (when start != end),
+## matching the reference planner: the caller then skips the start node when
+## it is already within `look_ahead`.
+func _reconstruct(end_state: String, prev: Dictionary, _start_state: String) -> Array:
 	var path_keys: Array = []
 	var cur := end_state
-	while cur != start_state and cur != "":
+	while cur != "":
 		var parts := cur.split("|")
 		path_keys.push_front(parts[1])
 		cur = str(prev.get(cur, ""))

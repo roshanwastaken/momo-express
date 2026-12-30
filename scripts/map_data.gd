@@ -35,7 +35,9 @@ const RESTOCK_INTERVAL := 0.5
 const DELIVERY_RADIUS := 3.3
 const DELIVERY_MAX_SPEED := 3.0
 const DELIVERY_INTERVAL := 0.85
-const DELIVERY_ROTATE_SECONDS := 14.0
+## Drop point auto-moves after this many seconds. The web prototype used 14 s on
+## a compact ring; our map is ~136 x 104 m, so 30 s keeps rotations fair.
+const DELIVERY_ROTATE_SECONDS := 30.0
 const DELIVERY_POINTS_PER_STEAMER := 3
 
 const DELIVERY_POINTS := [
