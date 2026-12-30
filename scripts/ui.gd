@@ -1,11 +1,9 @@
 class_name GameUI
 extends CanvasLayer
-## UI shell for Momo Express.
-##
-## Menu and in-match HUD use the hand-drawn "momo shop order counter" style
-## (CounterMenu / CounterHud, Hinglish text from data/hinglish.json). Pause and
-## result screens are still temporary plain placeholders until their counter
-## design is built.
+## UI shell for Momo Express, drawn as a momo-shop order counter in Hinglish
+## (strings from data/hinglish.json). Hosts the custom-drawn menu, in-match
+## HUD, pause notice, result receipt and a settings overlay that can open from
+## the menu or the pause screen. No default Godot theme controls are used.
 
 signal play_pressed
 signal difficulty_selected(difficulty: String)
@@ -14,18 +12,24 @@ signal restart_pressed
 signal menu_pressed
 signal play_again_pressed
 signal pause_pressed
+signal sound_toggled(enabled: bool)
+signal settings_closed
 
 const BUNDLE_PATH := "res://data/hinglish.json"
+const DIFFS: Array[String] = ["easy", "normal", "hard"]
 
 var _strings: Dictionary = {}
 var _root: Control
 var _menu: CounterMenu
 var _hud: CounterHud
-var _pause_root: Control
-var _result_root: Control
+var _pause: CounterPause
+var _result: CounterResult
+var _settings: CounterSettings
 
 var _screen := "menu"
-var _result_label: Label
+var _settings_open := false
+var _difficulty := "normal"
+var _sound_enabled := true
 
 
 func _ready() -> void:
@@ -54,7 +58,8 @@ func _build() -> void:
 	_menu.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_root.add_child(_menu)
 	_menu.play_pressed.connect(func() -> void: play_pressed.emit())
-	_menu.difficulty_selected.connect(func(diff: String) -> void: difficulty_selected.emit(diff))
+	_menu.difficulty_selected.connect(_on_difficulty_requested)
+	_menu.settings_pressed.connect(_open_settings)
 
 	# --- HUD (order rail) ---
 	_hud = CounterHud.new()
@@ -65,52 +70,38 @@ func _build() -> void:
 	_root.add_child(_hud)
 	_hud.pause_pressed.connect(func() -> void: pause_pressed.emit())
 
-	# --- TEMP placeholder pause (counter design comes next) ---
-	_pause_root = ColorRect.new()
-	(_pause_root as ColorRect).color = Color(0, 0, 0, 0.6)
-	_root.add_child(_pause_root)
-	_pause_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_pause_root.visible = false
-	var pause_box := VBoxContainer.new()
-	pause_box.position = Vector2(480, 220)
-	_pause_root.add_child(pause_box)
-	var pause_title := Label.new()
-	pause_title.text = _t("pause.title")
-	pause_box.add_child(pause_title)
-	for pair in [["pause.resume", "resume"], ["pause.restart", "restart"], ["pause.quit", "menu"]]:
-		var pb := Button.new()
-		pb.text = _t(str(pair[0]))
-		var which: String = str(pair[1])
-		pb.pressed.connect(func() -> void:
-			if which == "resume":
-				resume_pressed.emit()
-			elif which == "restart":
-				restart_pressed.emit()
-			else:
-				menu_pressed.emit()
-		)
-		pause_box.add_child(pb)
+	# --- Pause (taped shop notice) ---
+	_pause = CounterPause.new()
+	_pause.name = "CounterPause"
+	_pause.set_strings(_strings)
+	_pause.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_pause.visible = false
+	_root.add_child(_pause)
+	_pause.resume_pressed.connect(func() -> void: resume_pressed.emit())
+	_pause.restart_pressed.connect(func() -> void: restart_pressed.emit())
+	_pause.menu_pressed.connect(func() -> void: menu_pressed.emit())
+	_pause.settings_pressed.connect(_open_settings)
 
-	# --- TEMP placeholder result (counter design comes next) ---
-	_result_root = ColorRect.new()
-	(_result_root as ColorRect).color = Color(0, 0, 0, 0.65)
-	_root.add_child(_result_root)
-	_result_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_result_root.visible = false
-	var result_box := VBoxContainer.new()
-	result_box.position = Vector2(420, 180)
-	_result_root.add_child(result_box)
-	_result_label = Label.new()
-	_result_label.add_theme_font_size_override("font_size", 32)
-	result_box.add_child(_result_label)
-	var again := Button.new()
-	again.text = _t("button.playAgain")
-	again.pressed.connect(func() -> void: play_again_pressed.emit())
-	result_box.add_child(again)
-	var to_menu := Button.new()
-	to_menu.text = _t("button.mainMenu")
-	to_menu.pressed.connect(func() -> void: menu_pressed.emit())
-	result_box.add_child(to_menu)
+	# --- Result (taped receipt) ---
+	_result = CounterResult.new()
+	_result.name = "CounterResult"
+	_result.set_strings(_strings)
+	_result.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_result.visible = false
+	_root.add_child(_result)
+	_result.play_again_pressed.connect(func() -> void: play_again_pressed.emit())
+	_result.menu_pressed.connect(func() -> void: menu_pressed.emit())
+
+	# --- Settings (modal slip over menu / pause) ---
+	_settings = CounterSettings.new()
+	_settings.name = "CounterSettings"
+	_settings.set_strings(_strings)
+	_settings.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_settings.visible = false
+	_root.add_child(_settings)
+	_settings.closed.connect(hide_settings)
+	_settings.sound_changed.connect(_on_sound_requested)
+	_settings.difficulty_selected.connect(_on_difficulty_requested)
 
 	_apply_screen()
 
@@ -118,37 +109,93 @@ func _build() -> void:
 func _apply_screen() -> void:
 	_menu.visible = _screen == "menu"
 	_hud.visible = _screen == "hud"
-	_pause_root.visible = _screen == "pause"
-	_result_root.visible = _screen == "result"
+	_pause.visible = _screen == "pause"
+	_result.visible = _screen == "result"
+	_settings.visible = _settings_open
+	_menu.input_enabled = _screen == "menu" and not _settings_open
+	_pause.input_enabled = _screen == "pause" and not _settings_open
+	_result.input_enabled = _screen == "result" and not _settings_open
+	_settings.input_enabled = _settings_open
 
+
+# ---------------------------------------------------------------------------
+# Screen API (contract kept stable from the original GameUI)
+# ---------------------------------------------------------------------------
 
 func show_menu(meta: Dictionary = {}) -> void:
+	_difficulty = str(meta.get("difficulty", _difficulty))
+	if not DIFFS.has(_difficulty):
+		_difficulty = "normal"
 	_screen = "menu"
-	_menu.show_menu({"difficulty": str(meta.get("difficulty", "normal"))})
+	_settings_open = false
+	_menu.show_menu({"difficulty": _difficulty})
+	_settings.set_state(_sound_enabled, _difficulty)
 	_apply_screen()
 
 
 func show_hud() -> void:
 	_screen = "hud"
+	_settings_open = false
 	_hud.reset_animations()
 	_apply_screen()
 
 
 func show_pause() -> void:
 	_screen = "pause"
+	_settings_open = false
+	_pause.open()
 	_apply_screen()
 
 
 func show_result(result: Dictionary) -> void:
 	_screen = "result"
+	_settings_open = false
+	_result.show_result(result)
 	_apply_screen()
-	var outcome := str(result.get("outcome", "draw"))
-	_result_label.text = "%s  %d - %d\n%s" % [
-		_t("result.title" + outcome.capitalize()),
-		int(result.get("player_score", 0)),
-		int(result.get("rival_score", 0)),
-		_t("result.stats"),
-	]
+
+
+func show_settings(meta: Dictionary = {}) -> void:
+	if meta.has("sound_enabled"):
+		_sound_enabled = bool(meta["sound_enabled"])
+	if meta.has("difficulty") and DIFFS.has(str(meta["difficulty"])):
+		_difficulty = str(meta["difficulty"])
+	_settings.set_state(_sound_enabled, _difficulty)
+	_settings_open = true
+	_settings.open()
+	_apply_screen()
+
+
+func hide_settings() -> void:
+	if not _settings_open:
+		return
+	_settings_open = false
+	_settings.visible = false
+	_apply_screen()
+	settings_closed.emit()
+
+
+func is_settings_open() -> bool:
+	return _settings_open
+
+
+func set_difficulty(diff: String) -> void:
+	if not DIFFS.has(diff):
+		return
+	_difficulty = diff
+	_menu.set_difficulty(diff)
+	_settings.set_state(_sound_enabled, _difficulty)
+
+
+func set_settings(sound_enabled: bool, difficulty: String) -> void:
+	_sound_enabled = sound_enabled
+	if DIFFS.has(difficulty):
+		_difficulty = difficulty
+	_menu.set_difficulty(_difficulty)
+	_settings.set_state(_sound_enabled, _difficulty)
+
+
+func get_settings() -> Dictionary:
+	return {"sound_enabled": _sound_enabled, "difficulty": _difficulty}
 
 
 func update_hud(state: Dictionary) -> void:
@@ -164,3 +211,26 @@ func show_toast(text: String) -> void:
 func show_banner(text: String) -> void:
 	if _hud != null:
 		_hud.show_banner(text)
+
+
+# ---------------------------------------------------------------------------
+# Screen signal plumbing
+# ---------------------------------------------------------------------------
+
+func _on_difficulty_requested(diff: String) -> void:
+	if not DIFFS.has(diff):
+		return
+	_difficulty = diff
+	_menu.set_difficulty(diff)
+	_settings.set_state(_sound_enabled, _difficulty)
+	difficulty_selected.emit(diff)
+
+
+func _on_sound_requested(enabled: bool) -> void:
+	_sound_enabled = enabled
+	_settings.set_state(_sound_enabled, _difficulty)
+	sound_toggled.emit(enabled)
+
+
+func _open_settings() -> void:
+	show_settings()

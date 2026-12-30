@@ -390,6 +390,12 @@ def build_slips():
     make_slip("paper_panel.png", 420, 340, 29,
               {"top": "cut", "right": "rough", "bottom": "torn", "left": "rough"},
               chamfer=22, shadow=(7, 8, 50), folds=2)
+    make_slip("paper_button.png", 176, 46, 32,
+              {"top": "cut", "right": "torn", "bottom": "rough", "left": "torn"},
+              shadow=(3, 3.5, 42), grain=0.8)
+    make_slip("paper_receipt.png", 540, 500, 33,
+              {"top": "cut", "right": "rough", "bottom": "torn", "left": "cut"},
+              chamfer=18, shadow=(7, 8, 52), folds=1, grain=0.9)
 
 
 # ---------------------------------------------------------------------------

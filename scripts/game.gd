@@ -67,6 +67,8 @@ class ImpactFx:
 @export_range(1, 5, 1) var max_steamers: int = MapData.MAX_STEAMERS
 ## Rival difficulty chosen in the menu. Loads the matching AiDriver preset.
 @export_enum("easy", "normal", "hard") var difficulty: String = "normal"
+## Master sound switch from the Settings screen.
+@export var sound_enabled: bool = true
 
 @export_group("Restock (Momo Mahal)")
 ## Outer radius of the restock apron around MapData.RESTOCK_POS.
@@ -186,6 +188,8 @@ func _ready() -> void:
 	_rng.randomize()
 	_load_texts()
 	_resolve_nodes()
+	if sfx != null:
+		sfx.set_enabled(sound_enabled)
 	_setup_scooters()
 	_setup_ai()
 	_build_beacon()
@@ -340,6 +344,8 @@ func _setup_ui() -> void:
 	ui.menu_pressed.connect(_on_ui_menu_pressed)
 	ui.play_again_pressed.connect(_on_ui_play_again_pressed)
 	ui.pause_pressed.connect(_on_ui_pause_pressed)
+	ui.sound_toggled.connect(_on_ui_sound_toggled)
+	ui.set_settings(sound_enabled, difficulty)
 
 
 func _build_beacon() -> void:
@@ -571,7 +577,17 @@ func _on_ui_difficulty_selected(diff: String) -> void:
 	sfx.play("ui")
 	set_difficulty(diff)
 	if ui != null:
-		ui.show_menu({"difficulty": difficulty})
+		ui.set_difficulty(difficulty)
+
+
+func _on_ui_sound_toggled(enabled: bool) -> void:
+	sound_enabled = enabled
+	if sfx != null:
+		sfx.set_enabled(enabled)
+		if enabled:
+			sfx.play("ui")
+	if ui != null:
+		ui.set_settings(sound_enabled, difficulty)
 
 
 func _on_ui_resume_pressed() -> void:
@@ -604,6 +620,8 @@ func _on_ui_pause_pressed() -> void:
 # ---------------------------------------------------------------------------
 
 func _unhandled_input(event: InputEvent) -> void:
+	if ui != null and ui.is_settings_open():
+		return
 	if event.is_action_pressed("pause_game"):
 		if state == State.PLAYING or state == State.PAUSED:
 			get_viewport().set_input_as_handled()

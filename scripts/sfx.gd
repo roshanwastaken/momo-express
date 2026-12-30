@@ -13,6 +13,8 @@ var _engine: AudioStreamPlayer
 var _engine_target_db := -80.0
 var _engine_target_pitch := 1.0
 var _engine_active := false
+## Master sound switch from the Settings screen.
+var enabled := true
 
 
 func _ready() -> void:
@@ -36,7 +38,30 @@ func _process(delta: float) -> void:
 	_engine.pitch_scale = lerpf(_engine.pitch_scale, _engine_target_pitch, 1.0 - exp(-8.0 * delta))
 
 
+func set_enabled(value: bool) -> void:
+	if enabled == value:
+		return
+	enabled = value
+	if not enabled:
+		for p in _players:
+			p.stop()
+		if _engine != null:
+			_engine_target_db = -80.0
+			_engine.stop()
+	elif _engine_active and _engine != null:
+		_engine_target_db = -24.0
+		if not _engine.playing:
+			_engine.volume_db = -50.0
+			_engine.play()
+
+
+func is_enabled() -> bool:
+	return enabled
+
+
 func play(sound: String, pitch: float = 1.0, volume_db: float = 0.0) -> void:
+	if not enabled:
+		return
 	if not _streams.has(sound):
 		return
 	if _players.is_empty():
@@ -53,7 +78,7 @@ func set_engine_active(active: bool) -> void:
 	_engine_active = active
 	if _engine == null:
 		return
-	if active:
+	if active and enabled:
 		_engine_target_db = -24.0
 		if not _engine.playing:
 			_engine.volume_db = -50.0
@@ -65,7 +90,7 @@ func set_engine_active(active: bool) -> void:
 
 
 func update_engine(speed_ratio: float, throttle: float) -> void:
-	if not _engine_active:
+	if not _engine_active or not enabled:
 		return
 	var r := clampf(speed_ratio, 0.0, 1.0)
 	_engine_target_db = lerpf(-25.0, -12.0, r) + (2.0 if absf(throttle) > 0.15 else 0.0)

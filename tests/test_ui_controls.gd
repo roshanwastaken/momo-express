@@ -1,0 +1,285 @@
+extends SceneTree
+## Headless UI contract test: mouse/touch-like clicks and keyboard flow through
+## the menu, settings overlay, HUD pause button, pause screen, result receipt
+## and their signals. Run:
+##   godot --headless --path . --fixed-fps 60 --script tests/test_ui_controls.gd
+
+var game: Game
+var fails := 0
+var closed_count := 0
+var sound_events: Array[bool] = []
+var diff_events: Array[String] = []
+
+
+func _initialize() -> void:
+	call_deferred("_run")
+
+
+func check(cond: bool, label: String) -> void:
+	if cond:
+		print("[PASS] ", label)
+	else:
+		fails += 1
+		print("[FAIL] ", label)
+
+
+func frames(n: int) -> void:
+	for i in range(n):
+		await process_frame
+
+
+func _key(code: int, shift: bool = false) -> void:
+	for pressed in [true, false]:
+		var ev := InputEventKey.new()
+		ev.keycode = code
+		ev.physical_keycode = code
+		ev.pressed = pressed
+		ev.shift_pressed = shift
+		Input.parse_input_event(ev)
+		await process_frame
+		await process_frame
+
+
+func _mouse_click(pos: Vector2) -> void:
+	var mm := InputEventMouseMotion.new()
+	mm.position = pos
+	mm.global_position = pos
+	Input.parse_input_event(mm)
+	await process_frame
+	for pressed in [true, false]:
+		var mb := InputEventMouseButton.new()
+		mb.button_index = MOUSE_BUTTON_LEFT
+		mb.pressed = pressed
+		mb.position = pos
+		mb.global_position = pos
+		Input.parse_input_event(mb)
+		await process_frame
+	await frames(2)
+
+
+func _touch_tap(pos: Vector2) -> void:
+	for pressed in [true, false]:
+		var ev := InputEventScreenTouch.new()
+		ev.index = 0
+		ev.pressed = pressed
+		ev.position = pos
+		Input.parse_input_event(ev)
+		await process_frame
+	await frames(2)
+
+
+func _menu_point(stage_pos: Vector2) -> Vector2:
+	return game.ui._menu._stage_offset() + stage_pos
+
+
+func _menu_button_point(stage_pos: Vector2, center: Vector2, rot_deg: float) -> Vector2:
+	return _menu_point(center + stage_pos.rotated(deg_to_rad(rot_deg)))
+
+
+func _pause_point(local: Vector2) -> Vector2:
+	var c := game.ui._pause
+	return c._stage_offset() + CounterPause.PANEL_CENTER + local.rotated(deg_to_rad(CounterPause.PANEL_ROT_DEG))
+
+
+func _settings_point(local: Vector2) -> Vector2:
+	var c := game.ui._settings
+	return c._stage_offset() + CounterSettings.PANEL_CENTER + local.rotated(deg_to_rad(CounterSettings.PANEL_ROT_DEG))
+
+
+func _result_point(local: Vector2) -> Vector2:
+	var c := game.ui._result
+	return c._stage_offset() + CounterResult.PANEL_CENTER + local.rotated(deg_to_rad(CounterResult.PANEL_ROT_DEG))
+
+
+func _fresh_match(diff: String = "normal") -> void:
+	game.start_match(diff)
+	game.debug_set_ai_paused(true)
+	await frames(3)
+
+
+func _finish_match(outcome: String = "win") -> void:
+	await _fresh_match()
+	game.player_state.stats["score"] = 9
+	game.rival_state.stats["score"] = 4
+	if outcome == "lose":
+		game.player_state.stats["score"] = 2
+	elif outcome == "draw":
+		game.rival_state.stats["score"] = 9
+	game.debug_advance_clock(500.0)
+	await frames(2)
+
+
+func _run() -> void:
+	root.size = Vector2i(1152, 648)
+	await process_frame
+	var scene: PackedScene = load("res://main.tscn")
+	game = scene.instantiate() as Game
+	root.add_child(game)
+	game.ui.settings_closed.connect(func() -> void: closed_count += 1)
+	game.ui.sound_toggled.connect(func(v: bool) -> void: sound_events.append(v))
+	game.ui.difficulty_selected.connect(func(d: String) -> void: diff_events.append(d))
+	await process_frame
+	await frames(2)
+
+	# --- Initial menu ---
+	check(game.state == Game.State.MENU, "starts in MENU")
+	check(game.ui._menu.visible and not game.ui._hud.visible and not game.ui._pause.visible and not game.ui._result.visible and not game.ui._settings.visible, "only menu visible at boot")
+	check(game.difficulty == "normal" and game.sfx.is_enabled(), "default settings normal + sound on")
+
+	# --- Menu mouse: settings slip, overlay controls ---
+	await _mouse_click(_menu_point(CounterMenu.SETTINGS_CENTER))
+	check(game.ui.is_settings_open() and game.ui._settings.visible, "menu Settings slip opens settings")
+	check(not game.ui._menu.input_enabled, "menu input disabled under settings modal")
+	await _mouse_click(_settings_point(CounterSettings.SOUND_OFF_POS))
+	check(not game.sfx.is_enabled() and not game.sound_enabled, "settings Off click mutes sfx and updates game")
+	check(not game.ui.get_settings()["sound_enabled"], "settings state records sound off")
+	check(sound_events.size() == 1 and sound_events[0] == false, "sound_toggled emitted once with false")
+	await _mouse_click(_settings_point(CounterSettings.SOUND_ON_POS))
+	check(game.sfx.is_enabled() and game.sound_enabled, "settings On click restores sound")
+	await _mouse_click(_settings_point(Vector2(CounterSettings.DIFF_X[2], CounterSettings.DIFF_Y)))
+	check(game.difficulty == "hard" and game.ai.difficulty == "hard", "settings Mushkil click sets hard difficulty")
+	check(game.ui._settings._difficulty == "hard" and game.ui._menu._difficulty == "hard", "settings + menu reflect hard difficulty")
+	check(diff_events.size() == 1 and diff_events[0] == "hard", "difficulty_selected emitted once with hard")
+	await _mouse_click(_settings_point(CounterSettings.DONE_POS))
+	check(not game.ui.is_settings_open() and closed_count == 1, "Ho gaya closes settings + emits settings_closed")
+	check(game.ui._menu.visible and game.ui._menu.input_enabled, "closing settings returns to menu input")
+
+	# --- Settings keyboard ---
+	await _key(KEY_S)
+	check(game.ui.is_settings_open(), "S opens settings from menu")
+	await _key(KEY_RIGHT)
+	check(not game.sfx.is_enabled(), "settings Right on sound row turns sound off")
+	await _key(KEY_LEFT)
+	check(game.sfx.is_enabled(), "settings Left on sound row turns sound on")
+	await _key(KEY_DOWN)
+	check(game.ui._settings._focus_row == 1, "settings Down moves focus to difficulty")
+	await _key(KEY_RIGHT)
+	check(game.difficulty == "easy", "settings Right cycles hard -> easy")
+	await _key(KEY_LEFT)
+	check(game.difficulty == "hard", "settings Left cycles easy -> hard")
+	await _key(KEY_DOWN)
+	await _key(KEY_ENTER)
+	check(not game.ui.is_settings_open() and closed_count == 2, "Enter on focused Ho gaya closes settings")
+	await _key(KEY_S)
+	await _key(KEY_ESCAPE)
+	check(not game.ui.is_settings_open() and closed_count == 3, "Esc closes settings")
+
+	# --- Menu difficulty keyboard + mouse ---
+	await _key(KEY_LEFT)
+	check(game.difficulty == "normal", "menu Left cycles hard -> normal")
+	await _key(KEY_RIGHT)
+	check(game.difficulty == "hard", "menu Right cycles normal -> hard")
+	await _key(KEY_LEFT)
+	check(game.difficulty == "normal", "menu Left cycles hard -> normal again")
+	var slip_rot := deg_to_rad(CounterMenu.SLIP_ROT_DEG)
+	await _mouse_click(_menu_point(CounterMenu.SLIP_CENTER + Vector2(CounterMenu.CHOICE_X[2], CounterMenu.CHOICE_Y).rotated(slip_rot)))
+	check(game.difficulty == "hard", "menu Mushkil slip click sets hard")
+	await _mouse_click(_menu_point(CounterMenu.SLIP_CENTER + Vector2(CounterMenu.CHOICE_X[1], CounterMenu.CHOICE_Y).rotated(slip_rot)))
+	check(game.difficulty == "normal", "menu Normal slip click sets normal")
+	await _key(KEY_S)
+	check(game.ui.is_settings_open(), "settings opened for touch test")
+	await _touch_tap(_settings_point(CounterSettings.DONE_POS))
+	check(not game.ui.is_settings_open(), "touch tap activates settings Done (mouse emulation)")
+
+	# --- Menu Play (mouse) -> HUD; HUD pause tag -> pause ---
+	await _mouse_click(_menu_point(CounterMenu.PLAY_CENTER))
+	await frames(2)
+	check(game.state == Game.State.PLAYING and game.ui._screen == "hud", "menu Khelo click starts match on HUD")
+	check(game.ui._hud.visible and not game.ui._menu.visible, "HUD replaces menu after start")
+	var hud_pause_pos: Vector2 = game.ui._hud.position + game.ui._hud._pause_pos()
+	await _mouse_click(hud_pause_pos)
+	check(game.state == Game.State.PAUSED and game.ui._screen == "pause", "HUD Ruko click pauses match")
+	check(game.ui._pause.visible, "pause notice visible")
+
+	# --- Pause mouse buttons ---
+	await _mouse_click(_pause_point(CounterPause.RESUME_POS))
+	check(game.state == Game.State.PLAYING and game.ui._screen == "hud", "pause resume click resumes match")
+	game.pause_match()
+	await frames(1)
+	game.player_state.stats["score"] = 5
+	check(game.state == Game.State.PAUSED, "pause_match exposes pause notice")
+	await _mouse_click(_pause_point(CounterPause.RESTART_POS))
+	check(game.state == Game.State.PLAYING and int(game.player_state.stats["score"]) == 0, "pause restart click restarts match")
+	check(game.ui._screen == "hud", "restart returns to HUD")
+	game.pause_match()
+	await frames(1)
+	await _mouse_click(_pause_point(CounterPause.MENU_POS))
+	check(game.state == Game.State.MENU and game.ui._screen == "menu", "pause Main menu click returns to menu")
+
+	# --- Pause keyboard ---
+	await _fresh_match()
+	game.pause_match()
+	await frames(1)
+	await _key(KEY_ESCAPE)
+	check(game.state == Game.State.PLAYING and game.ui._screen == "hud", "Esc resumes from pause exactly once")
+	await frames(5)
+	check(game.time_left < game.match_seconds, "match clock runs after Esc resume")
+	game.pause_match()
+	await frames(1)
+	await _key(KEY_ENTER)
+	check(game.state == Game.State.PLAYING and game.ui._screen == "hud", "Enter on focused resume resumes match")
+	game.pause_match()
+	await frames(1)
+	await _key(KEY_RIGHT)
+	await _key(KEY_ENTER)
+	check(game.state == Game.State.PLAYING and int(game.player_state.stats["score"]) == 0, "Right + Enter activates pause restart")
+	game.pause_match()
+	await frames(1)
+	await _key(KEY_RIGHT)
+	await _key(KEY_RIGHT)
+	await _key(KEY_SPACE)
+	check(game.state == Game.State.MENU and game.ui._screen == "menu", "Space on focused pause Main menu returns to menu")
+
+	# --- Settings from pause ---
+	await _fresh_match()
+	game.pause_match()
+	await frames(1)
+	await _key(KEY_RIGHT)
+	await _key(KEY_RIGHT)
+	await _key(KEY_RIGHT)
+	await _key(KEY_ENTER)
+	check(game.ui.is_settings_open() and game.state == Game.State.PAUSED, "pause Settings opens modal without unpausing")
+	check(game.ui._pause.visible and not game.ui._pause.input_enabled, "pause stays visible + inert under settings")
+	await _key(KEY_ESCAPE)
+	check(not game.ui.is_settings_open() and game.state == Game.State.PAUSED, "Esc closes settings but keeps match paused")
+	check(game.ui._pause.input_enabled and game.ui._screen == "pause", "pause input restored after settings close")
+	await _mouse_click(_pause_point(CounterPause.SETTINGS_POS))
+	check(game.ui.is_settings_open(), "pause Settings tag click opens settings")
+	await _mouse_click(_settings_point(CounterSettings.SOUND_OFF_POS))
+	check(not game.sfx.is_enabled(), "sound can be muted from pause settings")
+	await _mouse_click(_settings_point(CounterSettings.SOUND_ON_POS))
+	check(game.sfx.is_enabled(), "sound can be restored from pause settings")
+	check(game.state == Game.State.PAUSED, "toggling sound does not unpause match")
+	await _mouse_click(_settings_point(CounterSettings.DONE_POS))
+	check(not game.ui.is_settings_open() and game.state == Game.State.PAUSED, "Done closes pause settings still paused")
+
+	# --- Result receipt ---
+	await _fresh_match()
+	game.player_state.stats["score"] = 9
+	game.rival_state.stats["score"] = 4
+	game.debug_advance_clock(500.0)
+	await frames(2)
+	check(game.state == Game.State.RESULT and game.ui._screen == "result", "clock expiry shows result receipt")
+	check(game.ui._result.visible and game.ui._result._focus_id == "again", "result defaults focus to Phir khelo")
+	await _key(KEY_RIGHT)
+	check(game.ui._result._focus_id == "menu", "result Right moves focus to Main menu")
+	await _key(KEY_ENTER)
+	check(game.state == Game.State.MENU and game.ui._screen == "menu", "Enter on focused Main menu returns to menu (not restart)")
+	await _finish_match("lose")
+	check(str(game.get_last_result()["outcome"]) == "lose", "lose result still shown")
+	await _key(KEY_ENTER)
+	check(game.state == Game.State.PLAYING and game.time_left > 119.0, "Enter on Phir khelo restarts match")
+	check(int(game.player_state.stats["score"]) == 0 and game.ui._screen == "hud", "restart from result resets stats and HUD")
+	await _finish_match("draw")
+	await _key(KEY_RIGHT)
+	await _key(KEY_SPACE)
+	check(game.state == Game.State.MENU, "Space on focused result Main menu returns to menu")
+	await _finish_match("win")
+	await _mouse_click(_result_point(CounterResult.MENU_POS))
+	check(game.state == Game.State.MENU, "result Main menu click returns to menu")
+	await _finish_match("win")
+	await _mouse_click(_result_point(CounterResult.AGAIN_POS))
+	check(game.state == Game.State.PLAYING and game.time_left > 119.0, "result Phir khelo click restarts match")
+
+	print("[ui] done, failures=", fails)
+	quit(0 if fails == 0 else 1)

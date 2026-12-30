@@ -97,6 +97,15 @@ static func wrap_lines(font: Font, text: String, font_size: int, max_width: floa
 	return lines
 
 
+## Draws text starting at `left_center.x` with its vertical middle on
+## `left_center.y` (same baseline rule as draw_text_centered).
+static func draw_text_left(ci: CanvasItem, font: Font, text: String, left_center: Vector2, font_size: int, color: Color) -> void:
+	var asc := font.get_ascent(font_size)
+	var desc := font.get_descent(font_size)
+	var baseline := left_center.y + (asc - desc) * 0.5
+	ci.draw_string(font, Vector2(left_center.x, baseline), text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, color)
+
+
 ## Draws text centred horizontally on `center.x`, with its visual middle on
 ## `center.y` (uses font ascent/descent; fine for single-line Kalam/Mukta).
 static func draw_text_centered(ci: CanvasItem, font: Font, text: String, center: Vector2, font_size: int, color: Color) -> void:
@@ -134,6 +143,21 @@ static func wobble_circle(ci: CanvasItem, center: Vector2, radius: float, color:
 		var r := radius + sin(a * 3.0 + phase) * amp + sin(a * 5.0 - phase) * amp * 0.4
 		pts.append(center + Vector2(cos(a), sin(a)) * r)
 	ci.draw_polyline(pts, color, width, true)
+
+
+static func key_code(key: InputEventKey) -> int:
+	return key.keycode if key.keycode != KEY_NONE else key.physical_keycode
+
+
+## Draws the slightly off-square blue rubber-stamp frame around a slip
+## (coords are local to the current draw transform).
+static func draw_stamp_frame(ci: CanvasItem, half: Vector2, color: Color, seed_phase: float = 0.0, width: float = 2.4) -> void:
+	var fx := half.x
+	var fy := half.y
+	wobble_line(ci, Vector2(-fx - 2.0, -fy), Vector2(fx + 2.0, -fy - 0.5), color, width, 0.7, 0.3 + seed_phase)
+	wobble_line(ci, Vector2(fx, -fy - 2.0), Vector2(fx + 0.5, fy + 2.0), color, width, 0.7, 1.7 + seed_phase)
+	wobble_line(ci, Vector2(fx + 2.0, fy), Vector2(-fx - 2.0, fy + 0.5), color, width, 0.7, 2.6 + seed_phase)
+	wobble_line(ci, Vector2(-fx, fy + 2.0), Vector2(-fx - 0.5, -fy - 2.0), color, width, 0.7, 3.9 + seed_phase)
 
 
 ## Flat brushed progress bar (round ends): track + fill from the left.
