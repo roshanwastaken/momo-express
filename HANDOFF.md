@@ -2,6 +2,46 @@
 
 _Last updated: 2026-12-30. Written to continue on another machine._
 
+## DIRECTIVE FOR THE NEXT AI — finish the WIP momo-counter UI
+
+_The user has explicitly confirmed (2026-12-30) that the incomplete WIP UI is pushed on
+purpose. Finish it and push the finished work to `main`._
+
+1. Read this entire file, `AGENTS.md` and `README.md` first. Work on `main` (current HEAD
+   `52f6f6f`, on top of WIP UI commit `288adf3`). Never touch `master` (old Three.js
+   prototype) and do not touch `D:\momo` or `private/`.
+2. **Fix the UI art alpha bug first** — see "FIRST THING TO FIX" below. Translucent
+   `ImageDraw` strokes on RGBA currently replace pixels instead of alpha-compositing, so
+   `wall_plaster.png` is see-through and slips/wood/tin have transparent marks. Add an
+   alpha-compositing draw wrapper to `tools/gen_ui_art.py`, run
+   `python -X utf8 tools/gen_ui_art.py`, then
+   `godot --headless --path . --import`. Check
+   `wall_plaster.png` alpha is 255 everywhere and inspect the regenerated sheets.
+3. **Render, inspect and polish menu + HUD.** Follow "How to render / test" and the
+   checklists below. The HUD has never been rendered yet (only parsed), so expect
+   layout/centering fixes. Fix the known overlap of the selected-difficulty check stamp
+   with the "Normal" label, verify Kalam/Mukta vertical centering, auto-fit sizes,
+   compass arrow direction, toast/banner animation, and that menu clicks, difficulty
+   stamps, `Khelo`, and HUD `Ruko` pause all work.
+4. **Run all headless tests** (see commands below): `test_smoke_match.gd`,
+   `test_match_rules.gd` (59 PASS), `test_full_match.gd` (0 failures). Keep the old
+   `GameUI` signals/methods contract working.
+5. **Finish the remaining screens in the same counter style**: replace the temporary
+   default-Godot pause and result placeholders in `scripts/ui.gd`, then build settings
+   (sound on/off etc.; check `scripts/sfx.gd` for what is controllable and add a clean
+   UI contract in `game.gd` / `ui.gd`). Use `paper_panel.png`, existing `CounterStyle`,
+   `stamp_ring`, `stamp_check`, `paper_choice`, `paper_play`, `paper_tag`, tape and
+   steamer/plate art. **Hinglish only** — every string comes from `data/hinglish.json`
+   `ui` / `memes` (add missing keys there, never `neplish.json`/`Lang`). Hard UI rules:
+   order-counter style, hand-drawn art, ink black + paper cream + ONE red + ONE blue,
+   no gradients, glows, pill shapes, neat card grids, emojis or default Godot theme.
+   Pause, results and settings must be fully mouse/touch usable and keyboard-safe.
+6. **Verify + render every screen** (menu, HUD during play, pause, result, settings),
+   re-run all tests, update `PROGRESS.md`, `HANDOFF.md` and `CREDITS.md` (if assets
+   change). Commit each logical step with Conventional Commits (no emojis) and
+   `git push origin main`. Update this file so it no longer describes the UI as WIP.
+   Print concise notes on what changed, what you verified, and any remaining gaps.
+
 ## Where things are
 
 - Project: Godot 4.8, GDScript, Compatibility renderer, `1152x648` base viewport
