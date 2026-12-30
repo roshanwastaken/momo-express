@@ -46,18 +46,12 @@ purpose. Finish it and push the finished work to `main`._
 
 - Project: Godot 4.8, GDScript, Compatibility renderer, `1152x648` base viewport
   (stretch `canvas_items`, aspect `expand`), Jolt physics.
-- Git: branch **`main`** is the default branch on GitHub, pushed to `origin` =
-  `https://github.com/roshanwastaken/momo-express.git` (project at repo root).
-  - `main` is the active Godot project (includes the new README, LICENSE, CONTRIBUTING,
-    screenshots in `docs/` and repo polish commit).
-  - `master` (`ac0df53`) is the old Three.js web prototype, kept untouched for reference;
-    do not work on it or push Godot commits to it.
-  - `big-build` was the earlier working branch (same history up to `288adf3`); it may lag
-    behind `main` from now on.
-  - The older `godot-rebuild` branch on GitHub is an old snapshot with the project under
-    `godot/`; it was left untouched.
+- Git: `origin` = `https://github.com/roshanwastaken/momo-express.git` has **two branches**:
+  - `main` — the default branch and active Godot 4.8 project (repo root). Do all work here.
+  - `master` (`ac0df53`) — the old Three.js web prototype, kept untouched for reference.
+    Do not work on it or push Godot commits to it.
   - Do not touch `D:\momo` (old web reference, read-only) or `private/`.
-- Confirmed steps already committed on `main` (earlier on `big-build`):
+- Confirmed steps already committed on `main`:
   - `43b6b6c` scooter base · `66f933c` golden-hour map · `4cbb7d2` procedural
     scooter/rider/steamer visuals · `90ff2cf` waypoint graph / sfx / combat plumbing
   - `e4c8443` **playable Vs-AI match** (game.gd, ai_driver.gd, momo_projectile.gd,
