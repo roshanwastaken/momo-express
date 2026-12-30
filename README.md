@@ -24,9 +24,9 @@ Current rules use a 120-second match clock, 5 steamers and 3 points per delivery
 
 Playable work-in-progress vertical slice:
 
-- **Done:** golden-hour map "Momo Chowk" (modular landmarks, temple, stupas, bazaar, Momo Mahal, ramps, street dressing); procedural scooter, rider and steamer stack; follow camera with wall avoidance and impact shake; procedural sound effects; full Vs-AI match loop with waypoint AI, combat, restock/delivery rotation, scoring, timer, pause and results.
-- **In progress:** the new hand-drawn "momo shop order counter" UI. The main menu and HUD first pass exist, with a known alpha-blending bug in the UI art generator to fix before polish (see [`HANDOFF.md`](HANDOFF.md)). Pause and result screens are still temporary placeholders until the menu/HUD design is approved; settings are not built yet.
-- **Planned:** UI polish (pause, results, settings), full-hand playtest and tuning pass, touch/gamepad support, multiplayer, web and mobile builds, custom characters and story mode.
+- **Done:** golden-hour map "Momo Chowk" (modular landmarks, temple, stupas, bazaar, Momo Mahal, ramps, street dressing); procedural scooter, rider and steamer stack; follow camera with wall avoidance and impact shake; procedural sound effects; full Vs-AI match loop with waypoint AI, combat, restock/delivery rotation, scoring, timer, pause and results; hand-drawn "momo shop order counter" UI for the menu, HUD, pause, result receipt and settings (sound on/off + rival difficulty).
+- **In progress:** camera angles, gameplay feel and visual effects pass (speed/lens feedback, stronger sense of motion). First-person POV is under consideration as an optional camera mode, not a replacement for the chase camera.
+- **Planned:** navigation aids (route arrow/minimap), map landmarks, load-shedding district event, full-hand playtest and tuning, touch/gamepad support, multiplayer, web and mobile builds, custom characters and story mode.
 
 ## Controls
 
@@ -74,11 +74,13 @@ Headless scripted checks live in `tests/`. Run them from the project root with G
 godot --headless --path . --fixed-fps 60 --script tests/test_smoke_match.gd
 godot --headless --path . --fixed-fps 60 --script tests/test_match_rules.gd
 godot --headless --path . --fixed-fps 60 --script tests/test_full_match.gd
+godot --headless --path . --fixed-fps 60 --script tests/test_ui_controls.gd
 ```
 
 - `test_smoke_match.gd` boots `main.tscn`, starts a match and drives the player a short distance.
 - `test_match_rules.gd` checks 59 gameplay rules: driving, restock, delivery, kick/throw/horn, crash loss, pause/resume, finish, outcomes, difficulty presets and restart.
 - `test_full_match.gd` simulates three full 120-second matches (easy, normal, hard) and checks that the AI plays and each match produces one result.
+- `test_ui_controls.gd` drives the menu, settings, pause and result screens with simulated mouse clicks, touch taps and keyboard input (64 checks: focus, signals, sound/difficulty wiring, pause safety).
 - Note: Godot may print a harmless "ObjectDB instances were leaked at exit" warning because the tests quit without freeing the scene tree.
 
 ## Tuning and data
@@ -94,7 +96,7 @@ Other places to change things:
 
 - `scripts/map_data.gd` — grid dimensions, delivery points, spawns, match constants.
 - `data/hinglish.json` — every UI string (`ui` dict) and meme line (`memes`), in one place.
-- `scripts/ui_style.gd` / `scripts/counter_menu.gd` / `scripts/counter_hud.gd` — the hand-drawn order-counter UI layout and palette.
+- `scripts/ui_style.gd` / `scripts/counter_menu.gd` / `scripts/counter_hud.gd` / `scripts/counter_pause.gd` / `scripts/counter_result.gd` / `scripts/counter_settings.gd` — the hand-drawn order-counter UI screens, palette and helpers.
 - `tools/gen_ui_art.py` — regenerates the hand-drawn UI PNGs in `assets/ui/` (needs Python 3 with Pillow).
 
 ## Project layout
@@ -109,7 +111,7 @@ Other places to change things:
 | `scripts/mesh_builder.gd`, `scripts/palette.gd`, `scripts/toon_materials.gd`, `scripts/fonts.gd` | Hand-built mesh helpers, warm palette, toon materials, cached fonts |
 | `scripts/waypoint_graph.gd`, `scripts/ai_driver.gd` | Road-graph routing with turn penalties, and the rival rider AI (deliver / restock / recover, combat, stuck rescue) |
 | `scripts/momo_projectile.gd`, `scripts/sfx.gd` | Thrown steamer projectile and fully procedural sound kit |
-| `scripts/ui.gd`, `scripts/counter_menu.gd`, `scripts/counter_hud.gd`, `scripts/ui_style.gd` | UI shell ("order counter" menu and HUD, temporary pause/result placeholders) |
+| `scripts/ui.gd`, `scripts/counter_*.gd`, `scripts/ui_style.gd` | UI shell ("order counter" menu, HUD, pause, result receipt and settings) |
 | `assets/ui/`, `tools/gen_ui_art.py` | Hand-drawn UI art and its generator |
 | `assets/fonts/`, `assets/third_party/` | OFL fonts and credited CC0 3D assets |
 | `data/` | Hinglish strings/memes (`hinglish.json`; old unused `neplish.json` kept for reference) |
@@ -126,4 +128,4 @@ Other places to change things:
 
 - Code and original content are **MIT licensed** — see [`LICENSE`](LICENSE).
 - Third-party models, fonts and tools are CC0 or SIL OFL and listed with sources and licence files in [`CREDITS.md`](CREDITS.md). Licence files for fonts and third-party packs are kept next to the assets.
-- Project docs: [`AGENTS.md`](AGENTS.md) (working rules and constraints), [`PROGRESS.md`](PROGRESS.md) (what is built and verified), [`HANDOFF.md`](HANDOFF.md) (current WIP details and takeover notes), [`CONTRIBUTING.md`](CONTRIBUTING.md), [`CREDITS.md`](CREDITS.md).
+- Project docs: [`AGENTS.md`](AGENTS.md) (working rules and constraints), [`PROGRESS.md`](PROGRESS.md) (what is built and verified), [`HANDOFF.md`](HANDOFF.md) (current state and next steps), [`CONTRIBUTING.md`](CONTRIBUTING.md), [`CREDITS.md`](CREDITS.md).
