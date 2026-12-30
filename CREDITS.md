@@ -10,6 +10,7 @@ paid or unclear-licence assets are used.
 | --- | --- | --- | --- |
 | Baloo 2 (Bold/ExtraBold) | Ek Type | SIL OFL 1.1 (`assets/fonts/OFL-Baloo2.txt`) | https://fonts.google.com/specimen/Baloo+2 |
 | Mukta (Regular/Medium/SemiBold/Bold) | Ek Type | SIL OFL 1.1 (`assets/fonts/OFL-Mukta.txt`) | https://fonts.google.com/specimen/Mukta |
+| Kalam (Regular/Bold, Latin subset) | Indian Type Foundry | SIL OFL 1.1 (`assets/fonts/OFL-Kalam.txt`) | https://fonts.google.com/specimen/Kalam |
 
 ## Kenney assets (CC0 1.0 Universal)
 
@@ -37,7 +38,12 @@ Bundled for AI riders and street life.
 ## Original / procedural content
 
 - Every building, temple, stupa, Momo Mahal, bazaar stall, chautara, gate, ramp, lamp,
-  prayer-flag string, tree, prop, scooter, rider, steamer, projectile, UI element and
+  prayer-flag string, tree, prop, scooter, rider, steamer, projectile, 3D UI marker and
   synthesized sound is generated at runtime by GDScript in `scripts/` — no external
   source.
+- Momo-counter UI art (`assets/ui/*.png`: paper slips, tape, painted tin signboard,
+  plaster wall, wooden counter, steamer stack, momo plate, clock face, steamer icons,
+  momo icon, brush arrow, rubber stamps) is original hand-drawn-style art generated for
+  this project by `tools/gen_ui_art.py` (Pillow). No external textures were used.
 - Game design, map layout ("Momo Chowk") and string data are original to this project.
+- `tests/` and `tools/` scripts are original project tooling.

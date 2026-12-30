@@ -72,6 +72,7 @@
     "setting.off": "Off",
     "hud.aria": "Game HUD",
     "hud.matchScore": "Match score",
+    "hud.meters": "{n} m",
     "hud.steamers": "MOMO · STEAMERS",
     "hud.steamersUnit": "steamers",
     "hud.left": "Bacha",

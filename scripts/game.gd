@@ -339,6 +339,7 @@ func _setup_ui() -> void:
 	ui.restart_pressed.connect(_on_ui_restart_pressed)
 	ui.menu_pressed.connect(_on_ui_menu_pressed)
 	ui.play_again_pressed.connect(_on_ui_play_again_pressed)
+	ui.pause_pressed.connect(_on_ui_pause_pressed)
 
 
 func _build_beacon() -> void:
@@ -591,6 +592,11 @@ func _on_ui_menu_pressed() -> void:
 func _on_ui_play_again_pressed() -> void:
 	sfx.play("ui")
 	start_match()
+
+
+func _on_ui_pause_pressed() -> void:
+	sfx.play("ui")
+	pause_match()
 
 
 # ---------------------------------------------------------------------------
@@ -1134,6 +1140,8 @@ func build_hud_state() -> Dictionary:
 	var in_delivery := dd <= delivery_radius
 	return {
 		"time_left": int(ceil(maxf(time_left, 0.0))),
+		"time_left_exact": maxf(time_left, 0.0),
+		"match_seconds": match_seconds,
 		"elapsed": elapsed,
 		"player_score": int(player_state.stats["score"]),
 		"rival_score": int(rival_state.stats["score"]),

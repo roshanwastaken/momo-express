@@ -1,6 +1,7 @@
 class_name Fonts
 extends RefCounted
-## Cached OFL font loaders (Baloo 2 for display, Mukta for body text).
+## Cached OFL font loaders. Momo-counter UI: Kalam (hand-lettered display) and
+## Mukta (readable body text). Baloo 2 stays for older 3D preview helpers.
 
 static var _cache: Dictionary = {}
 
@@ -14,6 +15,14 @@ static func _load_font(path: String) -> Font:
 		font = ThemeDB.fallback_font
 	_cache[path] = font
 	return font
+
+
+static func kalam_bold() -> Font:
+	return _load_font("res://assets/fonts/kalam-latin-700-normal.woff2")
+
+
+static func kalam() -> Font:
+	return _load_font("res://assets/fonts/kalam-latin-400-normal.woff2")
 
 
 static func baloo_bold() -> Font:
