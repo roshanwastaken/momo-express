@@ -6,20 +6,29 @@ _Last updated: 2026-12-30. Written to continue on another machine._
 
 - Project: Godot 4.8, GDScript, Compatibility renderer, `1152x648` base viewport
   (stretch `canvas_items`, aspect `expand`), Jolt physics.
-- Git: branch **`big-build`** (the working branch), pushed to
-  `origin` = `https://github.com/roshanwastaken/momo-express.git` as branch `big-build`.
-  - `master` is untouched (`ac0df53`). Never push to `master`.
+- Git: branch **`main`** is the default branch on GitHub, pushed to `origin` =
+  `https://github.com/roshanwastaken/momo-express.git` (project at repo root).
+  - `main` is the active Godot project (includes the new README, LICENSE, CONTRIBUTING,
+    screenshots in `docs/` and repo polish commit).
+  - `master` (`ac0df53`) is the old Three.js web prototype, kept untouched for reference;
+    do not work on it or push Godot commits to it.
+  - `big-build` was the earlier working branch (same history up to `288adf3`); it may lag
+    behind `main` from now on.
   - The older `godot-rebuild` branch on GitHub is an old snapshot with the project under
-    `godot/`; it was left untouched. Work from `big-build` (project at repo root).
+    `godot/`; it was left untouched.
   - Do not touch `D:\momo` (old web reference, read-only) or `private/`.
-- Confirmed steps already committed on `big-build`:
+- Confirmed steps already committed on `main` (earlier on `big-build`):
   - `43b6b6c` scooter base · `66f933c` golden-hour map · `4cbb7d2` procedural
     scooter/rider/steamer visuals · `90ff2cf` waypoint graph / sfx / combat plumbing
   - `e4c8443` **playable Vs-AI match** (game.gd, ai_driver.gd, momo_projectile.gd,
     main.tscn, placeholder HUD). Verified: 59/59 scripted rules checks and three full
     120 s matches (easy/normal/hard) finishing with a result.
-  - Next commit (after `e4c8443`): **WIP momo-counter UI (menu + HUD first pass)** —
-    see below. It is NOT finished and NOT user-approved yet.
+  - `288adf3` **WIP momo-counter UI (menu + HUD first pass)** — see below. It is NOT
+    finished and NOT user-approved yet. Do not judge `main` as UI-complete until the
+    alpha bug below is fixed and the screenshots are approved.
+  - Repo polish commit on `main` after `288adf3`: new `README.md`, `LICENSE`,
+    `CONTRIBUTING.md`, `docs/screenshot.png` + `docs/map.png`, updated `PROGRESS.md`,
+    `CREDITS.md`, `.gitignore` (no code changes).
 
 ## Immediate task (what the user is waiting for)
 
@@ -41,10 +50,10 @@ Rules for the UI (from the user):
   comes from `data/hinglish.json` (`ui` dict + `memes` arrays).
 - When menu + HUD look good: render screenshots, show the user, and STOP / wait for OK.
   Only then build pause, result and settings screens in the same style.
-- Commit with Conventional Commits only after the user confirms a step works. Never
-  push to `master`. (The user gave a one-off OK to push this handoff state.)
+- Commit with Conventional Commits only after the user confirms a step works. Work on
+  `main` and push there only with explicit user OK (never to the old `master` branch).
 
-## State of the WIP counter UI (in this commit)
+## State of the WIP counter UI (in `288adf3`)
 
 ### Files
 - `scripts/ui_style.gd` (`CounterStyle`): UI palette (`INK`, `INK_SOFT`, `CREAM`,

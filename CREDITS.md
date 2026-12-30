@@ -1,8 +1,9 @@
 # Credits & Licences
 
-All third-party assets used by Momo Express are CC0, MIT or SIL OFL. They were copied
-from the earlier Momo Express web prototype (already bundled with this project) — no
-paid or unclear-licence assets are used.
+All third-party assets used by Momo Express are CC0, MIT or SIL OFL. The 3D
+assets were copied from the earlier Momo Express web prototype (already bundled
+with this project); the Kalam fonts were downloaded from Fontsource / Google
+Fonts. No paid or unclear-licence assets are used.
 
 ## Fonts (SIL Open Font License 1.1)
 
