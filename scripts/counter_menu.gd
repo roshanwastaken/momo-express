@@ -7,6 +7,7 @@ extends Control
 
 signal play_pressed
 signal difficulty_selected(difficulty: String)
+signal settings_pressed
 
 const STAGE := Vector2(1152.0, 648.0)
 const DIFFS: Array[String] = ["easy", "normal", "hard"]
@@ -32,6 +33,10 @@ const PLAY_VISIBLE := Vector2(286.0, 84.0)
 const HINT_CENTER := Vector2(492.0, 588.0)
 const HINT_ROT_DEG := -3.2
 
+const SETTINGS_CENTER := Vector2(1000.0, 588.0)
+const SETTINGS_ROT_DEG := 2.4
+const SETTINGS_HALF := Vector2(84.0, 32.0)
+
 const STACK_CENTER := Vector2(930.0, 346.0)
 const PLATE_CENTER := Vector2(704.0, 470.0)
 
@@ -45,6 +50,8 @@ var _strings: Dictionary = {}
 var _difficulty := "normal"
 var _hover_id := ""
 var _pressed_id := ""
+## Cleared while a modal overlay (Settings) sits above the menu.
+var input_enabled := true
 
 
 func _ready() -> void:
@@ -72,6 +79,13 @@ func show_menu(meta: Dictionary = {}) -> void:
 	queue_redraw()
 
 
+func set_difficulty(diff: String) -> void:
+	if not DIFFS.has(diff) or diff == _difficulty:
+		return
+	_difficulty = diff
+	queue_redraw()
+
+
 # ---------------------------------------------------------------------------
 # Input (mouse + emulated touch, plain hit testing in stage coordinates)
 # ---------------------------------------------------------------------------
@@ -85,7 +99,11 @@ func _hit_test(stage_pos: Vector2) -> String:
 	var play_local := (stage_pos - PLAY_CENTER).rotated(-deg_to_rad(PLAY_ROT_DEG))
 	if absf(play_local.x) <= PLAY_VISIBLE.x * 0.5 and absf(play_local.y) <= PLAY_VISIBLE.y * 0.5:
 		return "play"
-	# Difficulty slips live in the order slip's local frame
+	# Order slip's settings tag
+	var settings_local := (stage_pos - SETTINGS_CENTER).rotated(-deg_to_rad(SETTINGS_ROT_DEG))
+	if absf(settings_local.x) <= SETTINGS_HALF.x and absf(settings_local.y) <= SETTINGS_HALF.y:
+		return "settings"
+	# Order slip's difficulty slips live in the slip's local frame
 	var slip_local := (stage_pos - SLIP_CENTER).rotated(-deg_to_rad(SLIP_ROT_DEG))
 	for i in DIFFS.size():
 		var d := slip_local - Vector2(CHOICE_X[i], CHOICE_Y)
@@ -103,6 +121,8 @@ func _set_hover(id: String) -> void:
 
 
 func _gui_input(event: InputEvent) -> void:
+	if not input_enabled:
+		return
 	if event is InputEventMouseMotion:
 		var mm := event as InputEventMouseMotion
 		_set_hover(_hit_test(mm.position - _stage_offset()))
@@ -128,15 +148,46 @@ func _gui_input(event: InputEvent) -> void:
 
 
 func _on_mouse_exited() -> void:
+	if not input_enabled:
+		return
 	_pressed_id = ""
 	_set_hover("")
+
+
+func _cycle_difficulty(dir: int) -> void:
+	var idx := DIFFS.find(_difficulty)
+	if idx < 0:
+		idx = 1
+	var next: String = DIFFS[(idx + dir + DIFFS.size()) % DIFFS.size()]
+	difficulty_selected.emit(next)
 
 
 func _activate(id: String) -> void:
 	if id == "play":
 		play_pressed.emit()
+	elif id == "settings":
+		settings_pressed.emit()
 	elif DIFFS.has(id):
 		difficulty_selected.emit(id)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if not is_visible_in_tree() or not input_enabled:
+		return
+	if event is InputEventKey:
+		var key := event as InputEventKey
+		if not key.pressed or key.echo:
+			return
+		var code := CounterStyle.key_code(key)
+		if code == KEY_S:
+			get_viewport().set_input_as_handled()
+			settings_pressed.emit()
+		elif code == KEY_LEFT or code == KEY_A:
+			get_viewport().set_input_as_handled()
+			_cycle_difficulty(-1)
+		elif code == KEY_RIGHT or code == KEY_D:
+			get_viewport().set_input_as_handled()
+			_cycle_difficulty(1)
 
 
 # ---------------------------------------------------------------------------
@@ -166,6 +217,7 @@ func _draw() -> void:
 	_draw_order_slip(st)
 	_draw_play_slip(st)
 	_draw_hint_tag(st)
+	_draw_settings_slip(st)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
@@ -277,14 +329,14 @@ func _draw_order_slip(st: Vector2) -> void:
 			CounterStyle.wobble_line(self, Vector2(fx + 2.0, fy), Vector2(-fx - 2.0, fy + 0.5), frame, 2.4, 0.7, 2.6 + i)
 			CounterStyle.wobble_line(self, Vector2(-fx, fy + 2.0), Vector2(-fx - 0.5, -fy - 2.0), frame, 2.4, 0.7, 3.9 + i)
 			if check_tex != null:
-				draw_texture_rect(check_tex, Rect2(vis_half.x - 27.0, -vis_half.y + 3.0, 17.0, 13.0), false, CounterStyle.RED)
+				draw_texture_rect(check_tex, Rect2(vis_half.x - 20.0, -vis_half.y - 2.0, 17.0, 13.0), false, CounterStyle.RED)
 		elif hovered:
 			# blue pencil underline for hover
 			CounterStyle.wobble_line(self, Vector2(-30.0, vis_half.y - 4.0), Vector2(30.0, vis_half.y - 4.6), Color(CounterStyle.BLUE, 0.8), 2.2, 0.8, 0.8 + i)
 		var label := _t("diff." + diff)
 		var fs_c := CounterStyle.fit_size(f_disp, label, 88.0, 26, 18)
 		var col := CounterStyle.BLUE if selected else (CounterStyle.INK if hovered else Color(CounterStyle.INK, 0.72))
-		CounterStyle.draw_text_centered(self, f_disp, label, Vector2(0.0, -1.5), fs_c, col)
+		CounterStyle.draw_text_centered(self, f_disp, label, Vector2(-4.0, -1.5), fs_c, col)
 
 
 func _draw_play_slip(st: Vector2) -> void:
@@ -333,3 +385,20 @@ func _draw_hint_tag(st: Vector2) -> void:
 	var f_h := CounterStyle.display_bold()
 	var fs := CounterStyle.fit_size(f_h, hint, 122.0, 20, 14)
 	CounterStyle.draw_text_centered(self, f_h, hint, Vector2(0.0, -1.0), fs, CounterStyle.INK_SOFT)
+
+
+func _draw_settings_slip(st: Vector2) -> void:
+	var hovered := _hover_id == "settings"
+	var pressed := _pressed_id == "settings" and hovered
+	var off := Vector2(0.0, -2.0 if hovered and not pressed else (1.6 if pressed else 0.0))
+	var rot_add := 0.8 if hovered and not pressed else (0.6 if pressed else 0.0)
+	var c := SETTINGS_CENTER + st + off
+	var rot := deg_to_rad(SETTINGS_ROT_DEG + rot_add)
+	_paper("paper_tag", c, rot)
+	var f := CounterStyle.display_bold()
+	var label := _t("menu.settings")
+	var fs := CounterStyle.fit_size(f, label, 132.0, 24, 16)
+	var col := CounterStyle.BLUE if hovered else CounterStyle.INK
+	CounterStyle.draw_text_centered(self, f, label, Vector2(0.0, -1.0), fs, col)
+	if hovered:
+		CounterStyle.wobble_line(self, Vector2(-44.0, 14.0), Vector2(44.0, 13.4), Color(CounterStyle.BLUE, 0.8), 2.0, 0.8, 1.1)

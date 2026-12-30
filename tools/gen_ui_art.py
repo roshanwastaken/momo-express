@@ -52,6 +52,55 @@ def save(img, name):
     print("wrote", name, img.size)
 
 
+class AlphaDraw:
+    """ImageDraw wrapper that alpha-composites translucent fills and strokes.
+
+    PIL's ImageDraw writes raw RGBA values into an RGBA image instead of blending
+    them (so a fill with alpha 46 punches a near-transparent hole). Translucent
+    draws are routed through a transparent overlay which is composited onto the
+    target before any opaque draw and when flush() is called.
+    """
+
+    def __init__(self, img):
+        self.img = img
+        self._direct = ImageDraw.Draw(img)
+        self._overlay = None
+        self._overlay_draw = None
+
+    def flush(self):
+        if self._overlay is not None:
+            self.img.alpha_composite(self._overlay)
+            self._overlay = None
+            self._overlay_draw = None
+
+    @staticmethod
+    def _alpha(color):
+        if isinstance(color, (tuple, list)) and len(color) >= 4:
+            return color[3]
+        return 255
+
+    def __getattr__(self, name):
+        direct_method = getattr(self._direct, name)
+
+        def call(*args, **kwargs):
+            alphas = [self._alpha(kwargs.get("fill")), self._alpha(kwargs.get("outline"))]
+            if min(alphas) < 255:
+                if min(alphas) <= 0:
+                    # Explicit transparent draw (used to punch holes): draw raw.
+                    self.flush()
+                    direct_method(*args, **kwargs)
+                    return
+                if self._overlay is None:
+                    self._overlay = Image.new("RGBA", self.img.size, (0, 0, 0, 0))
+                    self._overlay_draw = ImageDraw.Draw(self._overlay)
+                getattr(self._overlay_draw, name)(*args, **kwargs)
+                return
+            self.flush()
+            direct_method(*args, **kwargs)
+
+        return call
+
+
 def dist(a, b):
     return math.hypot(b[0] - a[0], b[1] - a[1])
 
@@ -181,7 +230,7 @@ def grain_on_paper(img, mask, rng, fibers=160, specks=220):
 
 def draw_tape_layer(rng, w_d=76, h_d=26):
     img = new_img(w_d, h_d)
-    d = ImageDraw.Draw(img)
+    d = AlphaDraw(img)
     # ragged-ended tape strip
     pts = []
     n = 8
@@ -205,6 +254,7 @@ def draw_tape_layer(rng, w_d=76, h_d=26):
         d.line([P((x0, y)), P((x1, y + rng.uniform(-1.5, 1.5)))], fill=col, width=max(1, int(px(0.7))))
     # slightly brighter strip
     d.line([P((6, 4)), P((w_d - 6, 4.2))], fill=(255, 250, 234, 70), width=max(1, int(px(1.2))))
+    d.flush()
     return img
 
 
@@ -225,7 +275,7 @@ def make_slip(name, w, h, seed, edges=None, chamfer=0.0, shadow=(4.5, 5.0, 44),
     W = int(round((w + pad * 2) * S))
     H = int(round((h + pad * 2) * S))
     img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    d = ImageDraw.Draw(img)
+    d = AlphaDraw(img)
     ox, oy = pad, pad
     poly = [(x + ox, y + oy) for (x, y) in drop_poly(rng, w, h, edges, chamfer)]
 
@@ -246,7 +296,8 @@ def make_slip(name, w, h, seed, edges=None, chamfer=0.0, shadow=(4.5, 5.0, 44),
                        specks=int(190 * w * h / (430 * 318) * grain) + 40)
 
     # slightly darker edge line + lighter inner fibre edge
-    d = ImageDraw.Draw(img)
+    d.flush()
+    d = AlphaDraw(img)
     poly_stroke(d, poly, (120, 94, 62, 96), 1.0, closed=True, jitter=0.35, rng=rng)
 
     # dog-ear fold
@@ -265,8 +316,10 @@ def make_slip(name, w, h, seed, edges=None, chamfer=0.0, shadow=(4.5, 5.0, 44),
             d.line([P(p) for p in pts], fill=col, width=max(1, int(round(px(0.8)))))
 
     if tape_specs:
+        d.flush()
         for (tx, ty, tw, th, ang) in tape_specs:
             paste_tape(img, rng, tx + ox, ty + oy, tw, th, ang)
+    d.flush()
     # NOTE: pad 12 is baked into texture; Godot draws these at their base size + pad.
     save(img, name)
 
@@ -385,7 +438,7 @@ def build_tin_sign():
     w, h = 590, 236
     pad = 16
     img = Image.new("RGBA", (int((w + pad * 2) * S), int((h + pad * 2) * S)), (0, 0, 0, 0))
-    d = ImageDraw.Draw(img)
+    d = AlphaDraw(img)
     ox, oy = pad, pad
     # slightly bent tin: corners not perfectly square
     base_pts = [(ox + 4, oy + 6), (ox + w * 0.5, oy + 1), (ox + w - 4, oy + 7),
@@ -441,6 +494,7 @@ def build_tin_sign():
         r = 4.6
         d.ellipse([px(cx - r), px(cy - r), px(cx + r), px(cy + r)], fill=CREAM_LIGHT, outline=INK, width=max(1, int(px(2.2))))
         d.ellipse([px(cx - r * 0.35), px(cy - r * 0.35), px(cx + r * 0.35), px(cy + r * 0.35)], fill=INK)
+    d.flush()
     save(img, "tin_sign.png")
 
 
@@ -453,7 +507,7 @@ def build_wall():
     scale = 1.5
     W, H = int(1152 * scale), int(648 * scale)
     img = Image.new("RGBA", (W, H), (241, 229, 204, 255))
-    d = ImageDraw.Draw(img)
+    d = AlphaDraw(img)
 
     def Q(x, y):
         return (x * scale, y * scale)
@@ -497,6 +551,7 @@ def build_wall():
             y += math.sin(ang) * l
             pts.append((x, y))
         d.line([Q(*p) for p in pts], fill=(130, 104, 72, 70), width=max(1, int(scale * 0.8)), joint="curve")
+    d.flush()
     save(img, "wall_plaster.png")
 
 
@@ -505,7 +560,7 @@ def build_wood():
     w, h = 1152, 206
     pad = 8
     img = Image.new("RGBA", (int((w + pad * 2) * S), int((h + pad * 2) * S)), (0, 0, 0, 0))
-    d = ImageDraw.Draw(img)
+    d = AlphaDraw(img)
     ox, oy = pad, pad
     top_h = 72.0
     lip_h = 14.0
@@ -577,6 +632,7 @@ def build_wood():
         draw_stroke(d, pts, 3.0, INK)
     for pts in wobbly_line(rng, (ox, oy + f0), (right, oy + f0 + 1), amp=1.2, step=24):
         draw_stroke(d, pts, 2.6, INK)
+    d.flush()
     save(img, "wood_counter.png")
 
 
@@ -587,7 +643,7 @@ def build_steamer_icons():
     w, h = 40, 32
     # --- full (ink stamp silhouette with cut bands + red knob) ---
     img = Image.new("RGBA", (int(w * S), int(h * S)), (0, 0, 0, 0))
-    d = ImageDraw.Draw(img)
+    d = AlphaDraw(img)
     # feet/base
     d.rounded_rectangle([px(6), px(26), px(34), px(30.5)], radius=px(2.0), fill=INK)
     # body trapezoid
@@ -607,11 +663,12 @@ def build_steamer_icons():
     d.arc([px(8.5), px(3.4), px(31.5), px(13.5)], 200, 340, fill=CREAM_LIGHT, width=max(1, int(px(1.3))))
     # red knob
     d.ellipse([px(17.4), px(0.2), px(22.6), px(4.6)], fill=RED)
+    d.flush()
     save(img, "steamer_full.png")
 
     # --- empty (outline only) ---
     img = Image.new("RGBA", (int(w * S), int(h * S)), (0, 0, 0, 0))
-    d = ImageDraw.Draw(img)
+    d = AlphaDraw(img)
     rng = random.Random(4)
     col = (27, 23, 20, 150)
     body = [(8, 9), (32, 9), (34, 28), (6, 28)]
@@ -628,13 +685,14 @@ def build_steamer_icons():
     d.arc([px(17.2), px(0.4), px(22.8), px(5.2)], 0, 360, fill=col, width=max(1, int(px(1.5))))
     d.line([px(16), px(28), px(16), px(30.5)], fill=col, width=max(1, int(px(1.4))))
     d.line([px(24), px(28), px(24), px(30.5)], fill=col, width=max(1, int(px(1.4))))
+    d.flush()
     save(img, "steamer_empty.png")
 
 
 def build_momo_icon():
     w, h = 34, 26
     img = Image.new("RGBA", (int(w * S), int(h * S)), (0, 0, 0, 0))
-    d = ImageDraw.Draw(img)
+    d = AlphaDraw(img)
     rng = random.Random(6)
     # dumpling silhouette
     pts = [(3, 20), (4.5, 13), (9, 7), (15, 4), (20, 3.6), (25, 5.8), (29.5, 11), (31, 17.5), (29, 22), (24, 23.5), (10, 23.5), (4.5, 22.5)]
@@ -645,6 +703,7 @@ def build_momo_icon():
         draw_stroke(d, wobbly_line(rng, a, b, amp=0.4, step=4)[0], 1.3, INK)
     # base pinch
     draw_stroke(d, wobbly_line(rng, (7, 21.5), (28, 21.8), amp=0.5, step=6)[0], 1.6, INK)
+    d.flush()
     save(img, "momo_icon.png")
 
 
@@ -667,7 +726,7 @@ def build_clock_face():
     # design 128 x 146 ; face centre (64, 80) radius 51
     w, h = 128, 146
     img = Image.new("RGBA", (int(w * S), int(h * S)), (0, 0, 0, 0))
-    d = ImageDraw.Draw(img)
+    d = AlphaDraw(img)
     rng = random.Random(8)
     cx, cy, r = 64.0, 80.0, 50.0
     # flat shadow
@@ -698,6 +757,7 @@ def build_clock_face():
         draw_stroke(d, wobbly_line(rng, p0, p1, amp=0.25, step=4)[0], 4.0 if major else 2.2, col)
     # center pin
     d.ellipse([px(cx - 2.6), px(cy - 2.6), px(cx + 2.6), px(cy + 2.6)], fill=INK)
+    d.flush()
     save(img, "clock_face.png")
 
 
@@ -716,7 +776,7 @@ def build_arrow():
     # hand-drawn brush arrow pointing up; white stencil so Godot can tint it
     w, h = 64, 78
     img = Image.new("RGBA", (int(w * S), int(h * S)), (0, 0, 0, 0))
-    d = ImageDraw.Draw(img)
+    d = AlphaDraw(img)
     rng = random.Random(10)
     col = (255, 255, 255, 255)
     # bold shaft, slightly narrowing toward the head
@@ -735,6 +795,7 @@ def build_arrow():
     aa = img.split()[3]
     ha = hole.split()[3]
     img.putalpha(ImageChops.subtract(aa, ha))
+    d.flush()
     save(img, "arrow_hand.png")
 
 
@@ -743,7 +804,7 @@ def build_stamps():
     # ring stamp 124 x 124 design, white stencil
     w = h = 124
     img = Image.new("RGBA", (int(w * S), int(h * S)), (0, 0, 0, 0))
-    d = ImageDraw.Draw(img)
+    d = AlphaDraw(img)
     col = (255, 255, 255, 255)
     draw_ellipse_stroke(d, rng, 62, 62, 54, 5.4, col)
     draw_ellipse_stroke(d, rng, 62, 62, 45.5, 2.2, col)
@@ -766,16 +827,18 @@ def build_stamps():
     ha = hole.split()[3]
     from PIL import ImageChops
     img.putalpha(ImageChops.subtract(a, ha))
+    d.flush()
     save(img, "stamp_ring.png")
 
     # check stamp 66 x 50 design, white stencil
     img = Image.new("RGBA", (int(66 * S), int(50 * S)), (0, 0, 0, 0))
-    d = ImageDraw.Draw(img)
+    d = AlphaDraw(img)
     # thick check: two tapered brush polygons
     p1 = [(6, 25), (11, 19), (25, 34), (23, 39)]
     p2 = [(22, 37), (28, 31), (59, 5), (62, 11), (33, 45)]
     poly_fill(d, rough_poly(rng, p1, amp=0.7, step=5), col)
     poly_fill(d, rough_poly(rng, p2, amp=0.8, step=6), col)
+    d.flush()
     save(img, "stamp_check.png")
 
 
@@ -787,7 +850,7 @@ def build_counter_art():
     # --- steamer stack 200 x 300 design (transparent) ---
     w, h = 200, 300
     img = Image.new("RGBA", (int(w * S), int(h * S)), (0, 0, 0, 0))
-    d = ImageDraw.Draw(img)
+    d = AlphaDraw(img)
     cx = 100.0
 
     def Q(x, y):
@@ -870,13 +933,14 @@ def build_counter_art():
     # a small blue painted band emblem on the middle tier
     d.ellipse([px(cx - 16), px(160), px(cx + 16), px(188)], fill=BLUE)
     d.ellipse([px(cx - 12), px(163), px(cx + 12), px(184)], outline=(244, 234, 212, 255), width=max(1, int(px(1.8))))
+    d.flush()
     save(img, "steamer_stack_art.png")
 
     # --- plate of momos 220 x 110 design ---
     rng = random.Random(81)
     w, h = 220, 112
     img = Image.new("RGBA", (int(w * S), int(h * S)), (0, 0, 0, 0))
-    d = ImageDraw.Draw(img)
+    d = AlphaDraw(img)
     cx, cy = 104.0, 70.0
     # shadow
     d.ellipse([px(cx - 94 + 3), px(cy - 24 + 6), px(cx + 94 + 3), px(cy + 24 + 6)], fill=(24, 20, 17, 78))
@@ -940,6 +1004,7 @@ def build_counter_art():
     for _ in range(7):
         x, y = bx + rng.uniform(-11, 11), by + rng.uniform(-4, 4)
         d.ellipse([px(x - 1.3), px(y - 0.9), px(x + 1.3), px(y + 0.9)], fill=(244, 234, 212, 230))
+    d.flush()
     save(img, "plate_momos_art.png")
 
 

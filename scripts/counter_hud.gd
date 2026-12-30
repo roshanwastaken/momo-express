@@ -245,7 +245,8 @@ func _draw_you() -> void:
 
 func _draw_rival(w: float) -> void:
 	var c := Vector2(w - HUD_MARGIN - 116.0, 12.0 + 54.0)
-	_paper("paper_hud_rival", c, deg_to_rad(1.6))
+	var rot := deg_to_rad(1.6)
+	_paper("paper_hud_rival", c, rot)
 	var o := -RIVAL_VISIBLE * 0.5
 	var f_disp := CounterStyle.display_bold()
 	var f_body := CounterStyle.body_semibold()
@@ -254,8 +255,8 @@ func _draw_rival(w: float) -> void:
 	draw_string(f_disp, o + Vector2(18.0, 30.0), _t("hud.rival"), HORIZONTAL_ALIGNMENT_LEFT, -1, 23, CounterStyle.INK)
 	_draw_steamers(o + Vector2(92.0, 10.0), 126.0, max_s, steamers)
 	var score := int(_state.get("rival_score", 0))
-	_draw_stamp(o + Vector2(52.0, 72.0), 0.46, deg_to_rad(8.0), score)
-	draw_set_transform(c, deg_to_rad(1.6), Vector2.ONE)
+	_draw_stamp(c + (o + Vector2(52.0, 72.0)).rotated(rot), 0.46, rot + deg_to_rad(8.0), score)
+	draw_set_transform(c, rot, Vector2.ONE)
 	draw_string(f_body, o + Vector2(90.0, 76.0), _t("hud.matchScore"), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, CounterStyle.INK_SOFT)
 	CounterStyle.wobble_line(self, o + Vector2(90.0, 86.0), o + Vector2(194.0, 85.0), Color(CounterStyle.INK, 0.3), 1.5, 0.7, 2.3)
 
@@ -308,7 +309,7 @@ func _draw_order_slip(w: float) -> void:
 		draw_line(comp + dir * 29.5, comp + dir * 34.0, Color(CounterStyle.INK, 0.45), 2.0, true)
 	var arrow_tex := CounterStyle.tex("arrow_hand")
 	if arrow_tex != null:
-		draw_set_transform(comp, _arrow_angle, Vector2.ONE)
+		draw_set_transform(c + comp.rotated(rot), _arrow_angle + rot, Vector2.ONE)
 		draw_texture_rect(arrow_tex, Rect2(-16.0, -19.5, 32.0, 39.0), false, CounterStyle.RED)
 	draw_set_transform(c, rot, Vector2.ONE)
 
@@ -401,7 +402,7 @@ func _draw_toast(w: float) -> void:
 	var alpha := clampf(_toast_age / 0.08, 0.0, 1.0)
 	if _toast_age > TOAST_LIFE - 0.28:
 		alpha = minf(alpha, clampf((TOAST_LIFE - _toast_age) / 0.28, 0.0, 1.0))
-	var c := Vector2(w * 0.5, 168.0 + lerpf(-7.0, 0.0, eased))
+	var c := Vector2(w * 0.5, 172.0 + lerpf(-7.0, 0.0, eased))
 	draw_set_transform(c, deg_to_rad(-1.2 + (1.0 - eased) * 2.2), Vector2(sc, sc))
 	var ts := CounterStyle.tex_size("paper_hud_toast")
 	draw_texture_rect(CounterStyle.tex("paper_hud_toast"), Rect2(-ts * 0.5, ts), false, Color(1.0, 1.0, 1.0, alpha))
@@ -422,7 +423,7 @@ func _draw_banner(w: float, h: float) -> void:
 	var f := CounterStyle.display_bold()
 	var fs := CounterStyle.fit_size(f, _banner_text, w * 0.72, 134, 60)
 	var tw := CounterStyle.text_w(f, _banner_text, fs)
-	var c := Vector2(w * 0.5, h * 0.42 - 12.0 * clampf(_banner_age / BANNER_LIFE, 0.0, 1.0))
+	var c := Vector2(w * 0.5, h * 0.48 - 12.0 * clampf(_banner_age / BANNER_LIFE, 0.0, 1.0))
 	draw_set_transform(c, deg_to_rad(-4.5), Vector2(pop, pop))
 	var base := Vector2(-tw * 0.5, fs * 0.30)
 	var outer := int(fs * 0.17)
