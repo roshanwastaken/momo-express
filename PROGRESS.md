@@ -182,6 +182,35 @@ Repo docs: `README.md` (overview, controls, setup, tests), `CONTRIBUTING.md`,
   frames inspected for tutorial (+ skip slip), tip-warning edge frame, comeback/VIP
   HUD, floating hit text, 5-row settings and 6-row receipt.
 
+### 2026-12-31 pass — drift, camera, nitro, animation and adaptive AI (in progress)
+
+Branch `main` at `69b6b55` (synced with `origin/main`; `master` is the untouched
+Three.js prototype). Unfinished before this pass: the camera/gameplay-feel work
+(camera framing/avoidance polish, optional first-person POV decision, extra motion
+and FX), hand playtest of the full window, and the deferred navigation, map-landmark
+and load-shedding items.
+
+Today's tasks, done one at a time with a stop for a hand test after each (commit after
+the user confirms):
+1. **Drift:** hold `Space` while turning to drift with a controllable slide, smooth
+   exit, tyre smoke, skid marks, sound and a small mini-boost for long drifts. Improve
+   the existing handbrake instead of duplicating it; normal driving stays the same.
+2. **Camera:** smooth pull-in when a building blocks the view, fade blocking buildings
+   and never let the camera sit inside walls. Test narrow gullies and corners.
+3. **Nitro:** gas canisters placed around the map (not boost pads) refill a boost meter;
+   `Shift` uses boost. They respawn, show on the minimap, and risky gullies have more.
+   AI can collect and use them too. Add touch and gamepad inputs.
+4. **Animations:** rider leans and counter-steers in drifts, foot out, boost crouch,
+   canister grab, exhaust flame, FOV kick.
+5. **Adaptive AI (no neural training):** after each match save locally the player's
+   routes/shortcuts, kick and boost timing, delivery times and result; bots use this to
+   pick better routes and timing while staying within easy/normal/hard limits and still
+   making small mistakes. Add a reset option. Test and document how to inspect what it
+   learned.
+
+Rules for this pass: keep screen shake subtle, put new tunables in one config, keep
+driving tuning/controls unchanged unless the task asks, and run the existing tests.
+
 ## Next — camera angles, gameplay feel and visual effects
 
 User direction (2026-12-30): after the UI, focus on camera angles, the gameplay
