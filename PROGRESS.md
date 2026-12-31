@@ -192,9 +192,15 @@ and load-shedding items.
 
 Today's tasks, done one at a time with a stop for a hand test after each (commit after
 the user confirms):
-1. **Drift:** hold `Space` while turning to drift with a controllable slide, smooth
-   exit, tyre smoke, skid marks, sound and a small mini-boost for long drifts. Improve
-   the existing handbrake instead of duplicating it; normal driving stays the same.
+1. **Drift (done):** hold `Space` while turning to drift with a controllable slide,
+   smooth exit, tyre smoke, skid marks, sound and a small mini-boost for long drifts.
+   The existing handbrake handles both: straight or slow `Space` still brakes hard,
+   `Space` + steer above 3.5 m/s slides, and a charged drift (0.8 s+) grants a 0.9 s
+   mini-boost on release. Tunables in `scripts/feel_config.gd`; smoke/skid pool in
+   `scripts/feel_fx.gd`; CC0 skid loop and boost sound in `assets/audio/` credited
+   in `CREDITS.md`; 17 new drift checks in `tests/test_match_rules.gd` (129 total).
+   Verified: all four headless tests pass and a rendered drift frame shows twin skid
+   marks and tyre smoke.
 2. **Camera:** smooth pull-in when a building blocks the view, fade blocking buildings
    and never let the camera sit inside walls. Test narrow gullies and corners.
 3. **Nitro:** gas canisters placed around the map (not boost pads) refill a boost meter;

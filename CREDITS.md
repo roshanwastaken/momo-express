@@ -25,6 +25,17 @@ to the models.
 | City Kit (Roads) | `construction-cone.glb`, `dumpster.glb` (ramp + street clutter) | https://kenney.nl/assets/city-kit-roads |
 | City Kit (Commercial) | `detail-parasol-a.glb`, `detail-parasol-b.glb` (chowk parasol) | https://kenney.nl/assets/city-kit-commercial |
 
+## Audio (CC0 1.0 Universal)
+
+Two external sounds are used alongside the runtime-synthesized SFX in
+`scripts/sfx.gd`. Both were downloaded from Freesound as preview MP3s and edited
+(trimmed, looped or faded, filtered, converted to mono Ogg Vorbis / 44.1 kHz WAV).
+
+| File | Original | Author | Licence | Source |
+| --- | --- | --- | --- | --- |
+| `assets/audio/skid_loop.ogg` | Tires Squeaking.aif | RutgerMuller | CC0 1.0 | https://freesound.org/people/RutgerMuller/sounds/104026/ |
+| `assets/audio/drift_boost.wav` | Boost.wav | CogFireStudios | CC0 1.0 | https://freesound.org/people/CogFireStudios/sounds/420998/ |
+
 ## Quaternius assets (CC0 1.0 Universal)
 
 From https://quaternius.com/ (licence notes in `assets/third_party/quaternius/LICENSES.md`).
@@ -40,8 +51,8 @@ Bundled for AI riders and street life.
 
 - Every building, temple, stupa, Momo Mahal, bazaar stall, chautara, gate, ramp, lamp,
   prayer-flag string, tree, prop, scooter, rider, steamer, projectile, 3D UI marker and
-  synthesized sound is generated at runtime by GDScript in `scripts/` — no external
-  source.
+  all sound effects other than the two audio files listed above are generated at
+  runtime by GDScript in `scripts/`.
 - Momo-counter UI art (`assets/ui/*.png`: paper slips, tape, painted tin signboard,
   plaster wall, wooden counter, steamer stack, momo plate, clock face, steamer icons,
   momo icon, brush arrow, rubber stamps) is original hand-drawn-style art generated for

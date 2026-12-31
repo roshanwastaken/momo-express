@@ -6,6 +6,8 @@ extends CharacterBody3D
 signal respawned
 ## Emitted on hard wall hits (natural steamer loss). `intensity` is 0..1.
 signal crashed(intensity: float)
+## Emitted when a long drift ends and its mini-boost kicks in.
+signal drift_boosted
 
 @export_group("Spawn")
 ## Where the scooter starts and returns on R. The origin is at ground contact.
@@ -81,6 +83,19 @@ var ground_speed := 0.0
 var throttle_input := 0.0
 var steer_input := 0.0
 var handbrake_input := false
+## True while Space + steering is sliding the scooter through a turn.
+var drifting := false
+## Angle from the scooter heading to its travel direction (radians, negative
+## means the scooter slides out to the left while turning right).
+var drift_angle := 0.0
+## Derived lateral slide speed along the right axis (m/s, negative = left).
+var drift_slip := 0.0
+## Seconds the current drift has lasted.
+var drift_time := 0.0
+## Remaining seconds of the mini-boost earned by a long drift.
+var drift_boost_timer := 0.0
+## True once the current drift is long enough to earn the mini-boost.
+var drift_boost_charged := false
 ## Steamers currently carried (mirrored on the visual steamer stack).
 var steamer_count := 0:
 	set(value):
@@ -132,6 +147,8 @@ func simulate(delta: float) -> void:
 		return
 	_crash_cooldown = maxf(_crash_cooldown - delta, 0.0)
 	_read_input()
+	_update_boost(delta)
+	_update_drift_state(delta)
 	_update_speed(delta)
 	_update_steering(delta)
 	_move(delta)
@@ -153,6 +170,7 @@ func set_racing(active: bool) -> void:
 		knock_velocity = Vector3.ZERO
 		speed = 0.0
 		ground_speed = 0.0
+		_cancel_drift()
 
 
 ## Teleport back to the spawn point at rest. R calls this too.
@@ -165,6 +183,7 @@ func reset_to_spawn() -> void:
 	throttle_input = 0.0
 	steer_input = 0.0
 	handbrake_input = false
+	_cancel_drift()
 	reset_physics_interpolation()
 	respawned.emit()
 
@@ -180,6 +199,7 @@ func teleport_to(pos: Vector2, yaw_rad: float) -> void:
 	throttle_input = 0.0
 	steer_input = 0.0
 	handbrake_input = false
+	_cancel_drift()
 	reset_physics_interpolation()
 
 
@@ -219,6 +239,23 @@ func current_max_speed() -> float:
 	return max_speed * speed_scale
 
 
+## True while the handbrake is sliding the scooter rather than braking it.
+func is_drifting() -> bool:
+	return drifting
+
+
+## True while the mini-boost earned from a long drift is active.
+func is_drift_boosted() -> bool:
+	return drift_boost_timer > 0.0
+
+
+## 0..1 slide strength for smoke, sound and later animation.
+func drift_intensity() -> float:
+	if not drifting:
+		return 0.0
+	return clampf(absf(drift_slip) / maxf(FeelConfig.DRIFT_FX_SLIP_REF, 0.01), 0.0, 1.0)
+
+
 func _read_input() -> void:
 	if not is_player_controlled:
 		return
@@ -229,7 +266,67 @@ func _read_input() -> void:
 	handbrake_input = Input.is_action_pressed("handbrake")
 
 
+func _update_boost(delta: float) -> void:
+	drift_boost_timer = maxf(drift_boost_timer - delta, 0.0)
+
+
+## Space + steer at speed enters a drift; the existing handbrake still stops
+## the scooter when held straight or at low speed.
+func _update_drift_state(delta: float) -> void:
+	if drifting:
+		drift_time += delta
+		if not drift_boost_charged and drift_time >= FeelConfig.DRIFT_BOOST_MIN_TIME:
+			drift_boost_charged = true
+		if not handbrake_input or speed <= FeelConfig.DRIFT_EXIT_SPEED:
+			_end_drift()
+	elif (
+		handbrake_input
+		and speed >= FeelConfig.DRIFT_MIN_SPEED
+		and absf(steer_input) >= FeelConfig.DRIFT_STEER_DEADZONE
+	):
+		drifting = true
+		drift_angle = 0.0
+		drift_slip = 0.0
+		drift_time = 0.0
+		drift_boost_charged = false
+
+
+func _end_drift() -> void:
+	var award_boost := drift_boost_charged and speed >= FeelConfig.DRIFT_BOOST_MIN_EXIT_SPEED
+	drifting = false
+	drift_time = 0.0
+	drift_boost_charged = false
+	if award_boost:
+		drift_boost_timer = FeelConfig.DRIFT_BOOST_DURATION
+		var cap := max_speed * speed_scale + FeelConfig.DRIFT_BOOST_EXTRA_SPEED
+		speed = minf(speed + FeelConfig.DRIFT_BOOST_IMPULSE, cap)
+		drift_boosted.emit()
+
+
+## Drop the current slide without awarding a boost (reset, pause, wall crash).
+func _cancel_drift() -> void:
+	drifting = false
+	drift_angle = 0.0
+	drift_slip = 0.0
+	drift_time = 0.0
+	drift_boost_timer = 0.0
+	drift_boost_charged = false
+
+
 func _update_speed(delta: float) -> void:
+	var top_speed := max_speed * speed_scale
+	if drift_boost_timer > 0.0:
+		top_speed += FeelConfig.DRIFT_BOOST_EXTRA_SPEED
+
+	if drifting:
+		# Keep momentum through the slide; holding throttle holds more speed.
+		var drag := FeelConfig.DRIFT_DRAG - maxf(throttle_input, 0.0) * FeelConfig.DRIFT_THROTTLE_HOLD
+		if absf(steer_input) < FeelConfig.DRIFT_STEER_DEADZONE:
+			# Straightening out with Space still held settles into a brake.
+			drag += handbrake_deceleration * 0.5
+		speed = move_toward(speed, 0.0, maxf(drag, 0.0) * delta)
+		return
+
 	if handbrake_input:
 		speed = move_toward(speed, 0.0, handbrake_deceleration * delta)
 		return
@@ -239,9 +336,9 @@ func _update_speed(delta: float) -> void:
 			# Still rolling backwards: W brakes before it drives forward.
 			speed = move_toward(speed, 0.0, brake_deceleration * delta)
 		else:
-			var ratio := clampf(speed / maxf(max_speed * speed_scale, 0.01), 0.0, 1.0)
+			var ratio := clampf(speed / maxf(top_speed, 0.01), 0.0, 1.0)
 			var accel_scale := lerpf(1.0, top_speed_acceleration_scale, ratio * ratio)
-			speed = move_toward(speed, max_speed * speed_scale, acceleration * accel_scale * throttle_input * delta)
+			speed = move_toward(speed, top_speed, acceleration * accel_scale * throttle_input * delta)
 	elif throttle_input < -0.01:
 		if speed > 0.0:
 			# Still rolling forwards: S / Down brakes before it reverses.
@@ -256,21 +353,38 @@ func _update_speed(delta: float) -> void:
 
 func _update_steering(delta: float) -> void:
 	var abs_speed := absf(speed)
-	if abs_speed < 0.05 or absf(steer_input) < 0.01:
-		return
+	if abs_speed >= 0.05 and absf(steer_input) >= 0.01:
+		# Ease steering in from standstill; full authority from steer_full_speed up.
+		var speed_authority := clampf(abs_speed / maxf(steer_full_speed, 0.01), 0.0, 1.0)
+		# Ease steering off again above high_speed_steer_start.
+		var high_speed_blend := smoothstep(
+			high_speed_steer_start,
+			maxf(max_speed, high_speed_steer_start + 0.01),
+			abs_speed
+		)
+		var turn_rate := deg_to_rad(turn_rate_degrees) * lerpf(1.0, high_speed_steer_factor, high_speed_blend)
+		if drifting:
+			turn_rate *= FeelConfig.DRIFT_STEER_MULT
+		# Forward is -Z, so a right turn (positive steer) is a negative Y rotation.
+		# In reverse the sign flips so the scooter backs toward the way you steer.
+		var turn_delta := steer_input * turn_rate * speed_authority * signf(speed) * delta
+		rotation.y -= turn_delta
+		if drifting:
+			# The body yaws faster than momentum: the travel direction lags
+			# behind the heading (negative angle = sliding out to the left).
+			drift_angle -= turn_delta
 
-	# Ease steering in from standstill; full authority from steer_full_speed up.
-	var speed_authority := clampf(abs_speed / maxf(steer_full_speed, 0.01), 0.0, 1.0)
-	# Ease steering off again above high_speed_steer_start.
-	var high_speed_blend := smoothstep(
-		high_speed_steer_start,
-		maxf(max_speed, high_speed_steer_start + 0.01),
-		abs_speed
-	)
-	var turn_rate := deg_to_rad(turn_rate_degrees) * lerpf(1.0, high_speed_steer_factor, high_speed_blend)
-	# Forward is -Z, so a right turn (positive steer) is a negative Y rotation.
-	# In reverse the sign flips so the scooter backs toward the way you steer.
-	rotation.y -= steer_input * turn_rate * speed_authority * signf(speed) * delta
+	# Travel direction catches up to the heading: slowly while sliding, fast
+	# after release for a smooth exit.
+	if drifting or absf(drift_angle) > 0.0001:
+		var grip := FeelConfig.DRIFT_GRIP if drifting else FeelConfig.DRIFT_EXIT_GRIP
+		drift_angle *= exp(-grip * delta)
+		if not drifting and absf(drift_angle) < 0.002:
+			drift_angle = 0.0
+	if drifting:
+		var max_slip := deg_to_rad(FeelConfig.DRIFT_MAX_SLIP_DEG)
+		drift_angle = clampf(drift_angle, -max_slip, max_slip)
+	drift_slip = speed * sin(drift_angle)
 
 
 func _move(delta: float) -> void:
@@ -279,11 +393,27 @@ func _move(delta: float) -> void:
 	if forward.length_squared() < 0.0001:
 		forward = Vector3.FORWARD
 	forward = forward.normalized()
+	var right := global_transform.basis.x
+	right.y = 0.0
+	if right.length_squared() < 0.0001:
+		right = Vector3.RIGHT
+	right = right.normalized()
 
 	knock_velocity *= exp(-knock_decay * delta)
 	if knock_velocity.length_squared() < 0.0004:
 		knock_velocity = Vector3.ZERO
-	var intended := Vector3(forward.x * speed + knock_velocity.x, 0.0, forward.z * speed + knock_velocity.z)
+	var travel_x := forward.x
+	var travel_z := forward.z
+	if drift_angle != 0.0:
+		var ca := cos(drift_angle)
+		var sa := sin(drift_angle)
+		travel_x = forward.x * ca + right.x * sa
+		travel_z = forward.z * ca + right.z * sa
+	var intended := Vector3(
+		travel_x * speed + knock_velocity.x,
+		0.0,
+		travel_z * speed + knock_velocity.z
+	)
 	velocity.x = intended.x
 	velocity.z = intended.z
 
@@ -316,6 +446,7 @@ func _move(delta: float) -> void:
 			if lost >= crash_speed_loss:
 				_crash_cooldown = 0.9
 				speed *= crash_speed_keep
+				_cancel_drift()
 				crashed.emit(clampf(lost / 10.0, 0.0, 1.0))
 
 

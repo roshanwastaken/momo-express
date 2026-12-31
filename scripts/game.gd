@@ -335,6 +335,8 @@ func _setup_scooters() -> void:
 	rival_state = _make_rider(RIVAL_ID, false, rival)
 	player.crashed.connect(_on_scooter_crashed.bind(player_state))
 	rival.crashed.connect(_on_scooter_crashed.bind(rival_state))
+	player.drift_boosted.connect(_on_scooter_drift_boosted.bind(player_state))
+	rival.drift_boosted.connect(_on_scooter_drift_boosted.bind(rival_state))
 
 
 func _make_rider(id: int, is_player: bool, scooter: Scooter) -> RiderState:
@@ -1033,6 +1035,15 @@ func _trigger_tip_warning(rider: RiderState) -> void:
 			sfx.play("creak", FeelConfig.CREAK_RIVAL_PITCH, FeelConfig.CREAK_RIVAL_VOLUME_DB)
 
 
+func _on_scooter_drift_boosted(rider: RiderState) -> void:
+	if state != State.PLAYING or sfx == null:
+		return
+	if rider.is_player:
+		sfx.play("drift_boost", 1.0, FeelConfig.DRIFT_BOOST_VOLUME_DB)
+	else:
+		sfx.play("drift_boost", 0.86, FeelConfig.DRIFT_BOOST_VOLUME_DB - 5.0)
+
+
 func _on_scooter_crashed(intensity: float, rider: RiderState) -> void:
 	if state != State.PLAYING:
 		return
@@ -1273,9 +1284,29 @@ func _process(delta: float) -> void:
 	_update_impacts(delta)
 	if _feel_fx != null:
 		_feel_fx.update_fx(delta)
-	if state == State.PLAYING and sfx != null and player != null:
-		var ratio := clampf(absf(player.speed) / maxf(player.current_max_speed(), 0.01), 0.0, 1.0)
-		sfx.update_engine(ratio, player.throttle_input)
+	if state == State.PLAYING and player != null:
+		if _feel_fx != null:
+			_update_drift_visual("player", player)
+			if rival != null:
+				_update_drift_visual("rival", rival)
+		if sfx != null:
+			var ratio := clampf(absf(player.speed) / maxf(player.current_max_speed(), 0.01), 0.0, 1.0)
+			sfx.update_engine(ratio, player.throttle_input)
+			sfx.set_drift(player.is_drifting(), player.drift_intensity())
+	else:
+		if _feel_fx != null:
+			_feel_fx.stop_drift_emitters()
+		if sfx != null:
+			sfx.set_drift(false, 0.0)
+
+
+func _update_drift_visual(key: String, sc: Scooter) -> void:
+	var active := sc.racing and sc.is_drifting() and sc.drift_intensity() > 0.05
+	var rear := sc.global_transform * Vector3(0.0, 0.0, 0.56)
+	var front := sc.global_transform * Vector3(0.0, 0.0, -0.58)
+	rear.y = sc.global_position.y + FeelConfig.SKID_Y_OFFSET
+	front.y = sc.global_position.y + FeelConfig.SKID_Y_OFFSET
+	_feel_fx.update_drift(key, active, rear, front, sc.drift_intensity())
 
 
 func _update_beacon_anim(delta: float) -> void:

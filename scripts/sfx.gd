@@ -13,12 +13,17 @@ var _engine: AudioStreamPlayer
 var _engine_target_db := -80.0
 var _engine_target_pitch := 1.0
 var _engine_active := false
+var _drift: AudioStreamPlayer
+var _drift_target_db := -80.0
+var _drift_target_pitch := 1.0
+var _drift_active := false
 ## Master sound switch from the Settings screen.
 var enabled := true
 
 
 func _ready() -> void:
 	_build_streams()
+	_load_external_streams()
 	for i in range(POOL_SIZE):
 		var p := AudioStreamPlayer.new()
 		p.name = "OneShot%d" % i
@@ -29,6 +34,11 @@ func _ready() -> void:
 	_engine.stream = _streams["engine"]
 	_engine.volume_db = -80.0
 	add_child(_engine)
+	_drift = AudioStreamPlayer.new()
+	_drift.name = "Drift"
+	_drift.stream = _streams.get("drift", null)
+	_drift.volume_db = -80.0
+	add_child(_drift)
 
 
 func _process(delta: float) -> void:
@@ -36,6 +46,11 @@ func _process(delta: float) -> void:
 		return
 	_engine.volume_db = move_toward(_engine.volume_db, _engine_target_db, 70.0 * delta)
 	_engine.pitch_scale = lerpf(_engine.pitch_scale, _engine_target_pitch, 1.0 - exp(-8.0 * delta))
+	if _drift != null:
+		_drift.volume_db = move_toward(_drift.volume_db, _drift_target_db, 70.0 * delta)
+		_drift.pitch_scale = lerpf(_drift.pitch_scale, _drift_target_pitch, 1.0 - exp(-8.0 * delta))
+		if not _drift_active and _drift.playing and _drift.volume_db <= -58.0:
+			_drift.stop()
 
 
 func set_enabled(value: bool) -> void:
@@ -48,6 +63,10 @@ func set_enabled(value: bool) -> void:
 		if _engine != null:
 			_engine_target_db = -80.0
 			_engine.stop()
+		if _drift != null:
+			_drift_active = false
+			_drift_target_db = -80.0
+			_drift.stop()
 	elif _engine_active and _engine != null:
 		_engine_target_db = -24.0
 		if not _engine.playing:
@@ -76,6 +95,11 @@ func play(sound: String, pitch: float = 1.0, volume_db: float = 0.0) -> void:
 
 func set_engine_active(active: bool) -> void:
 	_engine_active = active
+	if not active:
+		_drift_active = false
+		_drift_target_db = -80.0
+		if _drift != null:
+			_drift.stop()
 	if _engine == null:
 		return
 	if active and enabled:
@@ -87,6 +111,24 @@ func set_engine_active(active: bool) -> void:
 		_engine_target_db = -80.0
 		if _engine.playing:
 			_engine.stop()
+
+
+## Tyre-squeal loop while drifting. `intensity` 0..1 raises volume and pitch.
+func set_drift(active: bool, intensity: float = 0.0) -> void:
+	_drift_active = active
+	if not enabled or not active or _drift == null or _drift.stream == null:
+		_drift_target_db = -80.0
+		return
+	var i := clampf(intensity, 0.0, 1.0)
+	_drift_target_db = lerpf(FeelConfig.DRIFT_SOUND_DB_MIN, FeelConfig.DRIFT_SOUND_DB_MAX, i)
+	_drift_target_pitch = lerpf(FeelConfig.DRIFT_SOUND_PITCH_MIN, FeelConfig.DRIFT_SOUND_PITCH_MAX, i)
+	if not _drift.playing:
+		_drift.volume_db = -50.0
+		_drift.play()
+
+
+func is_drift_active() -> bool:
+	return _drift_active
 
 
 func update_engine(speed_ratio: float, throttle: float) -> void:
@@ -116,6 +158,17 @@ func _build_streams() -> void:
 	_streams["go"] = _make_wav(_arpeggio_samples([783.99, 1046.5, 1318.5], 0.09, 0.55))
 	_streams["result"] = _make_wav(_arpeggio_samples([523.25, 659.25, 783.99, 1046.5, 1318.5], 0.12, 0.55))
 	_streams["ui"] = _make_wav(_arpeggio_samples([880.0], 0.045, 0.32))
+
+
+func _load_external_streams() -> void:
+	var skid := load("res://assets/audio/skid_loop.ogg")
+	if skid is AudioStreamOggVorbis:
+		(skid as AudioStreamOggVorbis).loop = true
+	if skid is AudioStream:
+		_streams["drift"] = skid
+	var boost := load("res://assets/audio/drift_boost.wav")
+	if boost is AudioStream:
+		_streams["drift_boost"] = boost
 
 
 func _engine_samples() -> PackedFloat32Array:

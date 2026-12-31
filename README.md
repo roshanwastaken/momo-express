@@ -37,7 +37,7 @@ Playable work-in-progress vertical slice:
 | Accelerate | `W` / `Up` |
 | Brake / reverse | `S` / `Down` |
 | Steer | `A` `D` / `Left` `Right` |
-| Handbrake | `Space` |
+| Handbrake / drift | Hold `Space` + steer at speed to drift (long drifts give a mini-boost on exit); `Space` alone brakes |
 | Reset scooter | `R` |
 | Kick left | `Q` |
 | Kick right | `E` |
@@ -81,7 +81,7 @@ godot --headless --path . --fixed-fps 60 --script tests/test_ui_controls.gd
 ```
 
 - `test_smoke_match.gd` boots `main.tscn`, starts a match and drives the player a short distance.
-- `test_match_rules.gd` checks 112 gameplay rules: driving, restock, delivery, kick/throw/horn, crash loss, pause/resume, finish, outcomes, difficulty presets, restart, hit feedback, tip warning, comeback/VIP bonuses, fair AI mistakes/guarded rescue, tutorial steps and prefs.
+- `test_match_rules.gd` checks 129 gameplay rules: driving, drift/mini-boost, restock, delivery, kick/throw/horn, crash loss, pause/resume, finish, outcomes, difficulty presets, restart, hit feedback, tip warning, comeback/VIP bonuses, fair AI mistakes/guarded rescue, tutorial steps and prefs.
 - `test_full_match.gd` simulates three full 120-second matches (easy, normal, hard) and checks that the AI plays and each match produces one result.
 - `test_ui_controls.gd` drives the menu, settings, pause and result screens with simulated mouse clicks, touch taps and keyboard input (86 checks: focus, signals, sound/shake/difficulty wiring, tutorial replay/skip, pause safety).
 - Note: Godot may print a harmless "ObjectDB instances were leaked at exit" warning because the tests quit without freeing the scene tree.
@@ -93,6 +93,7 @@ Every gameplay number is an `@export` property, editable in the Inspector on the
 - **Main** (`scripts/game.gd`): match length, steamer count, restock/delivery radii and intervals, kick/throw/horn tuning, scoring, spawn, difficulty.
 - **Player / Rival** (`scripts/scooter.gd`): speed, acceleration, braking, steering, gravity, knockback, visual colours.
 - **AI** (`scripts/ai_driver.gd`): easy/normal/hard speed, route and combat presets.
+- **Feel / drift** (`scripts/feel_config.gd`): drift grip, steering, drag, mini-boost window and strength, smoke and skid-mark pools, drift sound levels.
 - **Camera** (`scripts/follow_camera.gd`): distance, height, follow smoothing, wall avoidance.
 
 Other places to change things:

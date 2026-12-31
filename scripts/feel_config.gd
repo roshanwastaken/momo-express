@@ -5,6 +5,53 @@ extends RefCounted
 ## order and fair AI. Existing driving / combat tuning stays on Game,
 ## Scooter, AiDriver and MapData.
 
+# --- Drift (Space + steer; improves the existing handbrake) -----------------
+const DRIFT_MIN_SPEED := 3.5
+const DRIFT_EXIT_SPEED := 2.2
+const DRIFT_STEER_DEADZONE := 0.15
+## Extra steering authority while sliding.
+const DRIFT_STEER_MULT := 1.15
+## Speed lost per second while drifting (m/s²), and how much throttle offsets it.
+const DRIFT_DRAG := 2.6
+const DRIFT_THROTTLE_HOLD := 1.8
+## How fast travel direction catches back up to the scooter heading (per second).
+const DRIFT_GRIP := 4.5
+const DRIFT_EXIT_GRIP := 12.0
+const DRIFT_MAX_SLIP_DEG := 38.0
+## Hold a drift this long, then release, to earn the mini-boost.
+const DRIFT_BOOST_MIN_TIME := 0.8
+const DRIFT_BOOST_MIN_EXIT_SPEED := 4.0
+const DRIFT_BOOST_DURATION := 0.9
+const DRIFT_BOOST_EXTRA_SPEED := 2.2
+const DRIFT_BOOST_IMPULSE := 1.8
+## Lateral speed (m/s) at which smoke/sound intensity reaches full.
+const DRIFT_FX_SLIP_REF := 4.5
+
+const DRIFT_SMOKE_AMOUNT := 18
+const DRIFT_SMOKE_LIFE := 0.7
+const DRIFT_SMOKE_VELOCITY := 1.8
+const DRIFT_SMOKE_SPREAD := 65.0
+const DRIFT_SMOKE_SCALE_MIN := 0.35
+const DRIFT_SMOKE_SCALE_MAX := 0.85
+const DRIFT_SMOKE_SIZE := 0.55
+const DRIFT_SMOKE_COLOR := Color(0.88, 0.84, 0.78, 0.42)
+
+const SKID_POOL_SIZE := 192
+const SKID_LIFE := 7.0
+const SKID_FADE := 2.5
+const SKID_STEP := 0.22
+const SKID_MAX_JUMP := 2.5
+const SKID_WIDTH := 0.13
+const SKID_ALPHA := 0.55
+const SKID_COLOR := Color(0.09, 0.08, 0.075)
+const SKID_Y_OFFSET := 0.025
+
+const DRIFT_SOUND_DB_MIN := -20.0
+const DRIFT_SOUND_DB_MAX := -9.0
+const DRIFT_SOUND_PITCH_MIN := 0.85
+const DRIFT_SOUND_PITCH_MAX := 1.18
+const DRIFT_BOOST_VOLUME_DB := -4.0
+
 # --- Hit feedback -----------------------------------------------------------
 const HIT_STOP_BIG_SCALE := 1.15
 const HIT_STOP_SMALL_SCALE := 0.85

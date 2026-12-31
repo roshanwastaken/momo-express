@@ -24,12 +24,20 @@ class MomoFx:
 var _dust: Array[DustFx] = []
 var _momos: Array[MomoFx] = []
 var _rng := RandomNumberGenerator.new()
+var _smoke_emitters: Dictionary = {}
+var _skid_mm: MultiMesh
+var _skid_life := PackedFloat32Array()
+var _skid_alpha := PackedFloat32Array()
+var _skid_last: Dictionary = {}
+var _skid_next := 0
+var _smoke_texture: GradientTexture2D
 
 
 func _ready() -> void:
 	_rng.randomize()
 	_build_dust_pool()
 	_build_momo_pool()
+	_build_skid_marks()
 
 
 func _build_dust_pool() -> void:
@@ -79,6 +87,205 @@ func _build_momo_pool() -> void:
 		_momos.append(fx)
 
 
+func _build_skid_marks() -> void:
+	_skid_mm = MultiMesh.new()
+	_skid_mm.transform_format = MultiMesh.TRANSFORM_3D
+	_skid_mm.use_colors = true
+	var quad := QuadMesh.new()
+	quad.size = Vector2.ONE
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.vertex_color_use_as_albedo = true
+	mat.albedo_color = Color.WHITE
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat.disable_receive_shadows = true
+	quad.material = mat
+	_skid_mm.mesh = quad
+	var count := FeelConfig.SKID_POOL_SIZE
+	_skid_mm.instance_count = count
+	_skid_life.resize(count)
+	_skid_alpha.resize(count)
+	for i in range(count):
+		_skid_life[i] = 0.0
+		_skid_alpha[i] = 0.0
+		_skid_mm.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3.ZERO), Vector3.ZERO))
+		_skid_mm.set_instance_color(i, Color(FeelConfig.SKID_COLOR.r, FeelConfig.SKID_COLOR.g, FeelConfig.SKID_COLOR.b, 0.0))
+	var mmi := MultiMeshInstance3D.new()
+	mmi.name = "SkidMarks"
+	mmi.multimesh = _skid_mm
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mmi)
+
+
+func _make_smoke_texture() -> GradientTexture2D:
+	if _smoke_texture != null:
+		return _smoke_texture
+	var g := Gradient.new()
+	g.offsets = PackedFloat32Array([0.0, 0.55, 1.0])
+	g.colors = PackedColorArray([
+		Color(1.0, 1.0, 1.0, 1.0),
+		Color(1.0, 1.0, 1.0, 0.55),
+		Color(1.0, 1.0, 1.0, 0.0),
+	])
+	_smoke_texture = GradientTexture2D.new()
+	_smoke_texture.gradient = g
+	_smoke_texture.width = 32
+	_smoke_texture.height = 32
+	_smoke_texture.fill = GradientTexture2D.FILL_RADIAL
+	_smoke_texture.fill_from = Vector2(0.5, 0.5)
+	_smoke_texture.fill_to = Vector2(1.0, 0.5)
+	return _smoke_texture
+
+
+func _build_smoke_emitter(key: String) -> CPUParticles3D:
+	var p := CPUParticles3D.new()
+	p.name = "DriftSmoke_" + key
+	p.amount = FeelConfig.DRIFT_SMOKE_AMOUNT
+	p.lifetime = FeelConfig.DRIFT_SMOKE_LIFE
+	p.lifetime_randomness = 0.35
+	p.one_shot = false
+	p.emitting = false
+	p.local_coords = false
+	p.explosiveness = 0.05
+	p.randomness = 0.45
+	p.fixed_fps = 0
+	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+	p.emission_sphere_radius = 0.14
+	p.direction = Vector3(0.0, 0.65, 0.0)
+	p.spread = FeelConfig.DRIFT_SMOKE_SPREAD
+	p.gravity = Vector3(0.0, 0.45, 0.0)
+	p.initial_velocity_min = FeelConfig.DRIFT_SMOKE_VELOCITY * 0.55
+	p.initial_velocity_max = FeelConfig.DRIFT_SMOKE_VELOCITY
+	p.damping_min = 1.0
+	p.damping_max = 2.0
+	p.scale_amount_min = FeelConfig.DRIFT_SMOKE_SCALE_MIN
+	p.scale_amount_max = FeelConfig.DRIFT_SMOKE_SCALE_MAX
+	var grow := Curve.new()
+	grow.add_point(Vector2(0.0, 0.45))
+	grow.add_point(Vector2(0.35, 1.0))
+	grow.add_point(Vector2(1.0, 1.65))
+	p.scale_amount_curve = grow
+	var c := FeelConfig.DRIFT_SMOKE_COLOR
+	var ramp := Gradient.new()
+	ramp.offsets = PackedFloat32Array([0.0, 0.18, 0.65, 1.0])
+	ramp.colors = PackedColorArray([
+		Color(c.r, c.g, c.b, 0.0),
+		Color(c.r, c.g, c.b, c.a),
+		Color(c.r, c.g, c.b, c.a * 0.6),
+		Color(c.r, c.g, c.b, 0.0),
+	])
+	p.color_ramp = ramp
+	var quad := QuadMesh.new()
+	quad.size = Vector2.ONE * FeelConfig.DRIFT_SMOKE_SIZE
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	mat.billboard_keep_scale = true
+	mat.vertex_color_use_as_albedo = true
+	mat.albedo_texture = _make_smoke_texture()
+	mat.albedo_color = Color.WHITE
+	mat.disable_receive_shadows = true
+	quad.material = mat
+	p.mesh = quad
+	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(p)
+	_smoke_emitters[key] = p
+	return p
+
+
+## Drive the tyre smoke emitter and skid marks for one rider. `rear_pos` and
+## `front_pos` are world-space ground contact points under the wheels.
+func update_drift(key: String, active: bool, rear_pos: Vector3, front_pos: Vector3, intensity: float) -> void:
+	var smoke := _smoke_emitters.get(key) as CPUParticles3D
+	if smoke == null:
+		smoke = _build_smoke_emitter(key)
+	smoke.global_position = rear_pos + Vector3(0.0, 0.1, 0.0)
+	if active:
+		if not smoke.emitting:
+			smoke.emitting = true
+	else:
+		smoke.emitting = false
+	var tracks := [
+		[key + "_rear", rear_pos],
+		[key + "_front", front_pos],
+	]
+	for entry in tracks:
+		var track_key: String = entry[0]
+		var pos: Vector3 = entry[1]
+		if not active or intensity < 0.04:
+			_skid_last.erase(track_key)
+			continue
+		if not _skid_last.has(track_key):
+			_skid_last[track_key] = pos
+			continue
+		var prev: Vector3 = _skid_last[track_key]
+		var dx := pos.x - prev.x
+		var dz := pos.z - prev.z
+		var dist := sqrt(dx * dx + dz * dz)
+		if dist < FeelConfig.SKID_STEP:
+			continue
+		if dist > FeelConfig.SKID_MAX_JUMP:
+			_skid_last[track_key] = pos
+			continue
+		var alpha := FeelConfig.SKID_ALPHA * clampf(0.45 + 0.55 * intensity, 0.45, 1.0)
+		_emit_skid_segment(prev, pos, FeelConfig.SKID_WIDTH, alpha)
+		_skid_last[track_key] = pos
+
+
+func _emit_skid_segment(from: Vector3, to: Vector3, width: float, alpha: float) -> void:
+	var count := _skid_life.size()
+	if count == 0:
+		return
+	var dx := to.x - from.x
+	var dz := to.z - from.z
+	var dist := sqrt(dx * dx + dz * dz)
+	if dist < 0.001:
+		return
+	var dir := Vector3(dx / dist, 0.0, dz / dist)
+	var right := dir.cross(Vector3.UP).normalized()
+	var length := dist + 0.035
+	var basis := Basis(right * width, dir * length, Vector3.UP)
+	var mid := (from + to) * 0.5
+	var idx := _skid_next
+	_skid_next = (idx + 1) % count
+	_skid_life[idx] = FeelConfig.SKID_LIFE
+	_skid_alpha[idx] = alpha
+	_skid_mm.set_instance_transform(idx, Transform3D(basis, mid))
+	_skid_mm.set_instance_color(idx, Color(FeelConfig.SKID_COLOR.r, FeelConfig.SKID_COLOR.g, FeelConfig.SKID_COLOR.b, alpha))
+
+
+func active_skid_count() -> int:
+	var n := 0
+	for life in _skid_life:
+		if life > 0.0:
+			n += 1
+	return n
+
+
+func is_drift_smoke_emitting(key: String = "player") -> bool:
+	var smoke := _smoke_emitters.get(key) as CPUParticles3D
+	return smoke != null and smoke.emitting
+
+
+func stop_drift_emitters() -> void:
+	for key in _smoke_emitters.keys():
+		var smoke := _smoke_emitters[key] as CPUParticles3D
+		if smoke != null:
+			smoke.emitting = false
+	_skid_last.clear()
+
+
+func _clear_skid_marks() -> void:
+	_skid_last.clear()
+	_skid_next = 0
+	for i in range(_skid_life.size()):
+		_skid_life[i] = 0.0
+		_skid_alpha[i] = 0.0
+		_skid_mm.set_instance_color(i, Color(FeelConfig.SKID_COLOR.r, FeelConfig.SKID_COLOR.g, FeelConfig.SKID_COLOR.b, 0.0))
+
+
 ## Clear every active particle (match start / menu).
 func reset() -> void:
 	for fx in _dust:
@@ -87,6 +294,8 @@ func reset() -> void:
 	for fx in _momos:
 		fx.life = 0.0
 		fx.node.visible = false
+	stop_drift_emitters()
+	_clear_skid_marks()
 
 
 ## Burst of dust plus one flying momo per stolen steamer.
@@ -175,6 +384,7 @@ func active_momo_count() -> int:
 
 
 func update_fx(delta: float) -> void:
+	_update_skid_fade(delta)
 	for fx in _dust:
 		if fx.life <= 0.0:
 			continue
@@ -217,3 +427,15 @@ func update_fx(delta: float) -> void:
 			fx.node.visible = false
 		elif fx.life < 0.25:
 			fx.node.scale = Vector3.ONE * fx.base_scale * maxf(fx.life / 0.25, 0.05)
+
+
+func _update_skid_fade(delta: float) -> void:
+	var c := FeelConfig.SKID_COLOR
+	for i in range(_skid_life.size()):
+		var life := _skid_life[i]
+		if life <= 0.0:
+			continue
+		life = maxf(life - delta, 0.0)
+		_skid_life[i] = life
+		var alpha := _skid_alpha[i] * clampf(life / maxf(FeelConfig.SKID_FADE, 0.01), 0.0, 1.0)
+		_skid_mm.set_instance_color(i, Color(c.r, c.g, c.b, alpha))
