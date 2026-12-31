@@ -1,73 +1,144 @@
 # HANDOFF — Momo Express (Godot 4.8 rebuild)
 
-_Last updated: 2026-12-30._
+_Last updated: 2026-12-31._
 
 ## Current state
 
-The hand-drawn "momo shop order counter" UI and the player-experience pass are
-**complete on `main`** (UI commits `288adf3`, `1c3e820`, `de40519`; player-experience
-pass added after `545d1a0`). It covers:
+Branch `main` is synced with `origin/main` at `f833f56` (plus any later docs-only
+commits). The hand-drawn "momo shop order counter" UI (`288adf3`, `1c3e820`, `de40519`)
+and the earlier player-experience pass (`69b6b55`) are **complete and pushed**.
 
-- **Menu** (`scripts/counter_menu.gd`): tin signboard, plaster wall, taped order slip
-  with difficulty stamps, `Khelo` slip, Settings slip, steamer stack + momo plate.
-- **HUD** (`scripts/counter_hud.gd`): corner paper slips (you/rival score stamps +
-  steamers), kitchen clock, delivery slip with compass arrow, prompt, restock chip,
-  controls/cooldown slip, toast, banner, clickable `Ruko` pause tag.
-- **Pause** (`scripts/counter_pause.gd`): taped shop notice with Resume, Restart,
-  Main menu, Settings.
-- **Result** (`scripts/counter_result.gd`): torn receipt with outcome title, red/blue
-  score stamps, two-column stats table, Phir khelo / Main menu.
-- **Settings** (`scripts/counter_settings.gd`): 5-row modal slip for sound On/Off,
-  screen shake On/Off, rival difficulty (Aasan/Normal/Mushkil), replay tutorial and
-  "Ho gaya", opened from the menu or pause screen. Uses `paper_settings.png`.
-- All screens are custom drawn with `assets/ui/*.png` + `CounterStyle`
-  (`scripts/ui_style.gd`): ink black, paper cream, one red, one blue, Kalam Bold
-  display + Mukta body, no default Godot theme controls. Every string comes from
-  `data/hinglish.json` (`ui` / `memes`); `neplish.json` and `Lang` stay unused.
+- **Menu / HUD / Pause / Result / Settings**: all custom drawn with `assets/ui/*.png` +
+  `CounterStyle` (`scripts/ui_style.gd`): ink black, paper cream, one red, one blue,
+  Kalam Bold display + Mukta body, no default Godot theme controls. Every string comes
+  from `data/hinglish.json` (`ui` / `memes`); `neplish.json` and `Lang` stay unused.
+- **Player-experience pass** (tunables in `scripts/feel_config.gd`): hit feedback
+  (`scripts/feel_fx.gd` dust + flying momo pools, `Game._apply_hit()` hit-stop/shake/
+  wobble/HUD float text), tip warning before steamers drop, five-step first-delivery
+  tutorial with skip + persisted prefs + replay, comeback +2 / final-30 s VIP +5,
+  fair AI mistakes + guarded stuck teleport, 6-row result receipt. Details in
+  `PROGRESS.md`.
 
-Player-experience pass (six parts), tunables in `scripts/feel_config.gd`:
-- Hit feedback: `scripts/feel_fx.gd` pools dust puffs and flying momo meshes;
-  `Game._apply_hit()` adds weighted hit-stop/shake, wobble, FX and HUD floating text
-  (`hud.floatLost`, `+score`). Crash feedback shares the FX and wobble.
-- Tip warning: `Scooter.tip_warning()` / `VehicleVisual` lean + shell pulse + creak
-  sound before steamers drop; the top steamer stays visible for `TIP_WARN_SECONDS`.
-  Player sees `hud.tipWarning` edge frame and tag; HUD state exposes `tip_warning`.
-- First-delivery tutorial: five steps (drive, restock, deliver, kick, throw), `X` or
-  HUD skip slip (`tutorial.skip`), seen flag in `user://momo_prefs.cfg`
-  (`[tutorial] seen=true`). Replay from Settings forces a fresh tutorial match.
-- Comeback bonus (+2 on the trailing rider's next delivery) and final-30 s golden VIP
-  order (+5, gold beacon, banner, `vip` chime, HUD order slip line).
-- Fair AI: difficulty-scaled mistakes and a visibility-guarded stuck teleport.
-- Result receipt: 6 rows incl. `result.momosDropped` ("Gire momos").
+### Current 5-task pass (2026-12-31, in progress)
 
-Verified after the UI + player-experience work:
-- `tests/test_smoke_match.gd` passes.
-- `tests/test_match_rules.gd`: 112/112 PASS.
-- `tests/test_full_match.gd`: 3 full 120 s matches, failures=0.
-- `tests/test_ui_controls.gd`: 86/86 PASS (mouse clicks, touch tap via mouse
-  emulation, keyboard focus/activation, Esc/Enter safety, signals, sound/shake/
-  difficulty/tutorial wiring, tutorial replay + HUD skip, pause/result transitions).
-- Rendered movie frames inspected for menu, HUD (normal / toast+banner / low steamers /
-  comeback+VIP / floating hit text / tip-warning edge frame), tutorial (+ skip slip),
-  pause, settings (5 rows), result win/lose/draw (6 rows).
-- Not yet done: real hand playtest of the full window.
+Working rules for this pass:
+- Do tasks **one at a time**. After each task: run the tests, commit
+  (Conventional Commits, imperative subject <72 chars, no emojis), push `origin main`,
+  then stop and let the user hand-test before starting the next one.
+- The user tests each task on their PC. Only continue after they confirm.
+- Keep normal driving tuning and existing controls unchanged unless the task asks.
+- Put new tunables in `scripts/feel_config.gd`; keep screen shake subtle.
+- User also asked for suitable sounds and FX for new features: prefer CC0 audio/Easy
+  Godot Compatibility effects (`CPUParticles3D`, `MultiMesh`, `Tween`/`AnimationPlayer`,
+  simple shaders). Keep loops as `.ogg` and short one-shots as `.wav` in
+  `assets/audio/`, and record every source + licence in `CREDITS.md`. Only add assets
+  with a clear CC0 licence (Kenney packs, Freesound CC0 with licence verified on the
+  page, or self-made). All other sounds are synthesized in `scripts/sfx.gd`.
 
-## Repo / rules
+**Task 1 — Drift: DONE, pushed (`f833f56`).**
+- Existing handbrake improved rather than duplicated: `Space` + steer at speed >=
+  3.5 m/s drifts; straight or low-speed `Space` still brakes hard.
+- `Scooter` (`scripts/scooter.gd`): yaw turns the body and travel direction lags via
+  `drift_angle` (capped at `DRIFT_MAX_SLIP_DEG`), grip pulls it straight while sliding
+  and snaps it back on exit. Exposes `drifting`, `drift_angle`, `drift_slip`,
+  `drift_time`, `drift_boost_timer`, `drift_boost_charged`, `is_drifting()`,
+  `is_drift_boosted()`, `drift_intensity()` and signal `drift_boosted`. Reset, pause
+  (`set_racing(false)`) and wall crashes clear drift/boost state.
+- 0.8 s+ drift charges a mini-boost on release: `DRIFT_BOOST_DURATION` 0.9 s, extra
+  top speed +2.2, exit impulse +1.8. Separate from the nitro meter planned in Task 3.
+- FX/audio: pooled `CPUParticles3D` tyre smoke + `MultiMesh` fading skid marks in
+  `scripts/feel_fx.gd` (`update_drift`, `active_skid_count`, `stop_drift_emitters`);
+  skid loop + boost one-shot in `scripts/sfx.gd` (`set_drift`, `is_drift_active`,
+  `_load_external_streams`). `Game._update_drift_visual` drives both riders in
+  `_process` while playing and stops them on pause/menu/finish.
+- Audio files: `assets/audio/skid_loop.ogg` (RutgerMuller, Freesound 104026, CC0) and
+  `assets/audio/drift_boost.wav` (CogFireStudios, Freesound 420998, CC0), both edited
+  and credited in `CREDITS.md`. Their `.import` files are tracked.
+- Tests: `tests/test_match_rules.gd` now 129/129 PASS (17 new drift checks);
+  `test_ui_controls.gd` 86/86 PASS; `test_full_match.gd` three matches failures=0;
+  `test_smoke_match.gd` passes. A rendered windowed drift frame showed twin skid marks
+  and smoke.
+- User has been asked to hand-test Task 1 before Task 2 begins. Do not start Task 2
+  until they say continue.
 
-- Project: Godot 4.8, GDScript, Compatibility renderer, `1152x648` base viewport
-  (stretch `canvas_items`, aspect `expand`), Jolt physics. Godot binary here:
-  `~/.local/bin/godot`.
-- Git `origin`: `https://github.com/roshanwastaken/momo-express.git`.
-  - `main` — active Godot 4.8 project. Work here only.
-  - `master` — old Three.js web prototype, untouched; never push Godot commits there.
-  - Never touch `D:\momo`, `private/`, or the old dirty `/home/rk/momo` clone.
-- Every UI string must come from `data/hinglish.json` (`ui` + `memes`). Hinglish only.
-- Input actions in `project.godot` must keep `"device": -1` (Godot editor/MCP quirk).
-- Tuning values stay exported on `Game` / `Scooter` / `AiDriver` / `MapData`.
-- Commit style: Conventional Commits, imperative, under 72 chars, no emojis. Run
-  `tests` before committing. Push to `origin main` only when appropriate/explicitly OK.
-- `main.tscn`: `Main` (Game) → `World`, `Player`, `Rival`, `Camera`, `Sfx`, `AI`,
-  `Beacon`, `Projectiles`, `UI`.
+**Task 2 — Camera collision / fade: NEXT (not started).**
+- User requirement: smooth pull-in when a building blocks the view, fade blocking
+  buildings, never let the camera sit inside walls; check narrow gullies and corners.
+- Current code: `scripts/follow_camera.gd` (class `FollowCamera`, exported framing/
+  smoothing/FOV/collision/shake/menu values). `_avoid_walls(from, desired)` does a
+  single physics ray from `target + look_height` to the desired camera position and
+  returns `hit + normal * collision_margin` (clamped at least 1.2 m from the target).
+  It is called *before* the position lerp in `_process`, so the smoothed camera can
+  still lag into/through a wall when the pull-in changes suddenly, and it can only
+  handle the ray's single blocker. No building fade exists yet. `snap()` and
+  `_on_target_respawned()` also call `_avoid_walls`; menu orbit bypasses it.
+- Geometry for occlusion/fade: `scripts/city_builder.gd` spawns `HouseBuilder`,
+  `TempleBuilder`, `StupaBuilder`, `MomoMahalBuilder`, `GateBuilder`, stalls, etc.
+  `scripts/modules/house_builder.gd` is a `StaticBody3D` with one merged
+  `MeshInstance3D` child (around line 53) plus a box collider; landmarks follow the
+  same StaticBody3D + merged mesh pattern. `scripts/street_builder.gd` builds ground/
+  roads; `scripts/boundary_city.gd` is distant backdrop. `scripts/world_builder.gd`
+  adds Street/City/BoundaryCity and boundary colliders. `scripts/map_data.gd` has
+  block/road layout. Narrow tests spots: gully block (`_build_gully_block()` in city
+  builder, 5 m gully at x ≈ -17.75) and flyover corridor (x ≈ -51).
+- Suggested direction: separate collision pull-in from smoothing so the *final*
+  camera position is always validated (sphere/ray sweep along target→desired, clamp
+  after smoothing or use a pull-in offset that cannot cross a wall); make pull-in
+  fast and pull-out smooth; find which house/landmark the ray hits (collider owner)
+  and fade/ghost that building only via its mesh material (keep its collider solid),
+  restoring when clear; avoid permanent/noisy fading. Keep `camera.add_shake`,
+  `set_shake_enabled`, `set_menu_view`, `snap()` and `set_menu_view(false)` working.
+- Add checks to `tests/test_match_rules.gd` (camera position outside walls, pull-in
+  in narrow gully/corner, fade state/restore) while preserving existing 129 checks,
+  and verify with rendered frames from normal windowed runs.
+
+**Task 3 — Nitro canisters / boost meter (not started).**
+- Requirements: gas-canister pickups placed around the map (not boost pads) refill a
+  boost meter; `Shift` spends it for boost. Canisters respawn. The task says they show
+  on the minimap and risky gullies have more. AI riders can collect and use boost too.
+  Add touch and gamepad inputs.
+- Current state: no boost meter, canisters, or minimap exist yet. The only boost is
+  Task 1's drift mini-boost in `scooter.gd`; decide how it coexists with the meter.
+  HUD currently has only the delivery-slip compass arrow (navigation/minimap was
+  deferred earlier) — confirm with the user whether Task 3 should add a small map /
+  minimap in counter style or a simpler canister indicator, since the handoff says
+  "show on the minimap".
+- Inputs are in `project.godot` (`accelerate`, `brake_reverse`, `steer_left/right`,
+  `handbrake`, `reset_scooter`, `kick_left/right`, `throw_momo`, `horn`, etc.) and all
+  must keep `"device": -1` (editor/MCP quirk). Add keyboard/gamepad/touch bindings and
+  UI touch controls in counter style without breaking `test_ui_controls.gd`. AI logic
+  lives in `scripts/ai_driver.gd` (`_apply_inputs` sets `handbrake_input = _brake`);
+  pickup/boost state should live on `Scooter` or a new small module owned by `Game`.
+  Keep HUD state keys + `GameUI` signals in the UI contracts below stable and add new
+  ones additively; new strings in `data/hinglish.json`.
+
+**Task 4 — Drift / boost / grab animations and FX (not started).**
+- Requirements: rider leans and counter-steers in drifts, foot out, boost crouch,
+  canister grab animation, exhaust flame, FOV kick.
+- Hooks already available from Task 1: `Scooter.drifting`, `drift_angle`,
+  `drift_slip`, `drift_intensity()`, `drift_boosted` signal, `drift_boost_timer`;
+  signals are connected in `Game` (`_on_scooter_drift_boosted` plays the boost sound).
+- `scripts/vehicle_visual.gd` already handles wheel spin, rider lean, kick leg, tip
+  lean, bob, scarf and steamer steam puffs in `update_visual(delta)`; extend it rather
+  than replacing. `FollowCamera._update_fov` currently only reacts to speed; add boost
+  FOV kick there. Keep outlines/steamer stack and existing `VehicleVisual` API intact.
+  Use Tween/AnimationPlayer/simple particles/shaders for Compatibility renderer; add
+  any needed CC0 sounds under `assets/audio/` with credits.
+
+**Task 5 — Local adaptive AI from saved match data (not started).**
+- Requirements: after each match, save locally the player's routes/shortcuts, kick
+  and boost timing, delivery times and result; bots use this data to pick better
+  routes and timing while staying within easy/normal/hard limits and still making
+  small mistakes. Add a reset option. Test and document how to inspect what it
+  learned. No neural training.
+- `scripts/ai_driver.gd` owns bot difficulty presets, mistakes, waypoint teleport and
+  route behavior; `scripts/game.gd` owns match start/end, result stats
+  (`player_state.stats`, `rival_state.stats`, `get_last_result()`) and settings
+  wiring. Existing prefs pattern: `FeelConfig.TUTORIAL_PREFS_PATH` points at
+  `user://momo_prefs.cfg` (ConfigFile) — mirror or extend that for adaptive data.
+  Settings UI (`scripts/counter_settings.gd`) currently has 5 rows and is covered by
+  86 UI checks; add the reset option additively in Hinglish/counter style. Keep bots
+  capped by difficulty (easy/normal/hard) and preserve fair-play tests.
 
 ## UI contracts (keep stable)
 
@@ -84,7 +155,9 @@ Verified after the UI + player-experience work:
 - `_screen` is one of `menu`, `hud`, `pause`, `result`; settings is an overlay on top
   and clears `input_enabled` on the screen underneath.
 
-`scripts/sfx.gd`: `enabled`, `set_enabled(value)`, `is_enabled()` master switch.
+`scripts/sfx.gd`: `enabled`, `set_enabled(value)`, `is_enabled()` master switch;
+`set_drift(active, intensity)`, `is_drift_active()`; external streams are loaded in
+`_load_external_streams()`; `set_engine_active(false)` stops engine + drift loop.
 `scripts/game.gd`: `sound_enabled` / `shake_enabled` exports + `_on_ui_sound_toggled` /
 `_on_ui_shake_toggled`, difficulty via `_on_ui_difficulty_selected`, tutorial replay
 `start_match(null, true)`, tutorial skip on `X`, HUD state keys `tip_warning`,
@@ -97,6 +170,31 @@ gameplay keys while settings is open.
 `tools/gen_ui_art.py`: regenerates all 35 `assets/ui/*.png` (Python 3 + Pillow). After
 regenerating run `godot --headless --path . --import`. Do not reintroduce raw
 `ImageDraw` alpha-replace: use the `AlphaDraw` wrapper.
+
+## Repo / rules
+
+- Project: Godot 4.8, GDScript, Compatibility renderer, `1152x648` base viewport
+  (stretch `canvas_items`, aspect `expand`), Jolt physics. Godot binary here:
+  `~/.local/bin/godot`.
+- Git `origin`: `https://github.com/roshanwastaken/momo-express.git`.
+  - `main` — active Godot 4.8 project. Work here only.
+  - `master` — old Three.js web prototype, untouched; never push Godot commits there.
+  - Never touch `D:\momo`, `private/`, or the old dirty `/home/rk/momo` clone.
+- Every UI string must come from `data/hinglish.json` (`ui` + `memes`). Hinglish only.
+- Input actions in `project.godot` must keep `"device": -1`.
+- Tuning values stay exported on `Game` / `Scooter` / `AiDriver` / `MapData`; new
+  pass tunables go in `scripts/feel_config.gd`.
+- Commit style: Conventional Commits, imperative, under 72 chars, no emojis. Run tests
+  before committing. Push to `origin main` after each completed task in this pass.
+- `main.tscn`: `Main` (Game) → `World`, `Player`, `Rival`, `Camera`, `Sfx`, `AI`,
+  `Beacon`, `Projectiles`, `UI`.
+- Deferred/unused files kept on disk (do not delete): `scripts/lang.gd`,
+  `data/neplish.json`, `scripts/palette.gd` (still used by 3D builders), Baloo fonts.
+- `gitignore` excludes `.godot/`, `private/`, `*.local`, logs. If Godot creates stray
+  `docs/*.import` files, remove them before committing.
+- `CREDITS.md` lists all third-party assets (CC0 models + audio, OFL fonts); new
+  external assets need a source + licence entry. Generated `assets/ui` art is made by
+  `tools/gen_ui_art.py`.
 
 ## Test / render commands
 
@@ -111,46 +209,18 @@ godot --headless --path . --fixed-fps 60 --script tests/test_ui_controls.gd
   from PASS/FAIL lines.
 - `tests/test_ui_controls.gd` sets `root.size = Vector2i(1152, 648)` first because the
   headless window defaults to 64x64.
-- UI render check (movie mode; last numbered frame is the final image):
-  `godot --path . --write-movie /tmp/momo_render/<name>.png --resolution 1152x648 --fixed-fps 30 --audio-driver Dummy --quit-after N`
-  or with a capture driver script (`--script ...`). With `--script` + `--write-movie`
-  the 2D UI renders fine but the 3D background may appear dark; verify world lighting
-  with a normal run.
-- Keep `/tmp` usage small (tmpfs); delete old frames/wav files.
-
-## Next task — camera angles, gameplay feel and visual effects
-
-User direction (2026-12-30): after UI, work on **camera angles, gameplay experience
-and visual effects such as speed feedback** — "currently it's boring". The user asked
-whether to add **first-person POV**.
-
-Recommended direction to confirm with the user before large changes:
-- Keep the third-person chase camera as the default because the 5-tier steamer stack is
-  the core visual/gameplay readout and first-person hides it.
-- Add an optional **cockpit/handlebar POV** camera mode (cycle with `C` or similar)
-  rather than replacing chase — visible handlebar/speedometer/mirror, steamers/stack
-  peeking at the edge, wobbly head bob, reduced FOV.
-- Make the default chase camera feel faster and livelier: stronger speed-based FOV
-  kick, lower/wider chase framing, turn lean/roll + look-ahead into corners, throttle
-  squat/brake dive, ramp/air tilt, drift/handbrake swing, speed streaks/wind lines,
-  near-miss/close-call feedback, stronger hit/kick/horn camera punches, engine/vibration
-  feel, richer exhaust/steam particles, maybe sun flare / dust.
-- Keep gameplay tuning and existing controls/meanings intact unless the user asks.
-- Files to inspect first: `scripts/follow_camera.gd`, `scripts/scooter.gd`,
-  `scripts/vehicle_visual.gd`, `scripts/game.gd` (camera hookup / `_process`),
-  `scripts/world_builder.gd` (`Environment` post settings), `scripts/map_data.gd`.
-
-Deferred (explicitly after this pass): **Navigation** (route arrow trail to delivery,
-minimap, full map on `M`, distance, reroute), **Map** (landmarks, district names, no
-dead ends) and **Load shedding** (district power loss, warning, headlight, candles,
-readability) — build one at a time, test, commit, wait for OK after each.
-
-## Notes
-
-- Deferred/unused files kept on disk (do not delete): `scripts/lang.gd`,
-  `data/neplish.json`, `scripts/palette.gd` (still used by 3D builders), Baloo fonts.
-- `gitignore` excludes `.godot/`, `private/`, `*.local`, logs. If Godot creates stray
-  `docs/*.import` files, remove them before committing.
-- `CREDITS.md` lists all third-party assets (CC0 models, OFL fonts); new external assets
-  need a source + licence entry. Generated `assets/ui` art is made by
-  `tools/gen_ui_art.py`.
+- Current expectations: `test_match_rules.gd` 129/129 PASS, `test_ui_controls.gd`
+  86/86 PASS, `test_full_match.gd` three 120 s matches failures=0, `test_smoke_match`
+  passes.
+- Windowed capture check (uses the real X display/GPU, fast): run a small
+  `--script` driver that boots `main.tscn`, drives the scenario with
+  `await physics_frame`, then saves
+  `root.get_texture().get_image().save_png("/tmp/opencode/xxx.png")` after
+  `await RenderingServer.frame_post_draw`, using
+  `DISPLAY=:0 godot --path . --resolution 1152x648 --fixed-fps 60 --audio-driver Dummy --script /tmp/opencode/<driver>.gd`.
+  Under `xvfb-run` llvmpipe it is much slower. Keep `/tmp` usage small (tmpfs 1.9 GB)
+  and delete temp frames/scripts/wav files afterwards.
+- If Godot creates stray `docs/*.png.import` files, delete them before committing.
+- UI movie-mode rendering is noted in git history; with `--script` + `--write-movie`
+  the 2D UI renders but the 3D background can appear dark, so prefer normal windowed
+  runs for world/FX checks.
