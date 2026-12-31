@@ -17,6 +17,17 @@ func frames(n: int) -> void:
 	for i in range(n):
 		await physics_frame
 
+func camera_overlap_count() -> int:
+	# Query the building/camera-occluder layer around the camera position.
+	var shape := SphereShape3D.new()
+	shape.radius = 0.2
+	var query := PhysicsShapeQueryParameters3D.new()
+	query.shape = shape
+	query.transform = Transform3D(Basis.IDENTITY, game.camera.global_position)
+	query.collision_mask = FollowCamera.OCCLUDER_LAYER_MASK
+	query.collide_with_bodies = true
+	return game.get_world_3d().direct_space_state.intersect_shape(query, 4).size()
+
 func fresh_match(diff: String = "normal") -> void:
 	game.start_match(diff)
 	game.debug_set_ai_paused(true)
@@ -435,6 +446,90 @@ func _run() -> void:
 	var teleported_hidden: bool = game.ai._teleport_to_waypoint()
 	check(teleported_hidden, "AI may teleport when both ends are off screen")
 	check(game.rival.global_position.distance_to(rival_hidden_before) > 0.5, "hidden teleport moves the rival to a waypoint")
+
+	# --- Camera collision & building fade ---
+	await fresh_match()
+	var occluders := get_nodes_in_group("camera_occluder")
+	check(occluders.size() > 20, "city buildings register as camera occluders (%d)" % occluders.size())
+	var gully_e0: Node3D = null
+	for o in occluders:
+		if str(o.name).begins_with("House_GullyE0"):
+			gully_e0 = o as Node3D
+			break
+	check(gully_e0 != null, "gully test house is present")
+	if gully_e0 != null:
+		check((gully_e0.collision_layer & 1) != 0 and (gully_e0.collision_layer & 2) != 0, "occluder stays solid on layer 1 and adds camera layer 2")
+
+	# Player in the narrow gully with the camera boom pointing into the east house.
+	game.debug_place_rider(true, Vector2(-17.75, 11.0), PI * 0.5)
+	game.camera.snap()
+	await frames(30)
+	var player_pos := game.player.global_position
+	var cam_pos := game.camera.global_position
+	var flat_cam_dist := Vector2(cam_pos.x - player_pos.x, cam_pos.z - player_pos.z).length()
+	check(game.camera.get_occlusion_fraction() < 0.85, "camera pulls in when a building blocks the boom (fraction %.2f)" % game.camera.get_occlusion_fraction())
+	check(flat_cam_dist < game.camera.distance - 1.5, "pulled-in camera sits closer behind the rider (%.2f m)" % flat_cam_dist)
+	check(camera_overlap_count() == 0, "camera stays outside the wall in the narrow gully")
+	check(game.camera.is_node_faded(gully_e0), "blocking house fades while the camera is pulled in")
+	check(absf(game.camera.get_fade_alpha(gully_e0) - game.camera.fade_alpha) < 0.05, "fade alpha eases to the configured ghost alpha")
+	var gully_mesh := gully_e0.get_node_or_null("HouseMesh") as MeshInstance3D if gully_e0 != null else null
+	var ghost_mat: Material = gully_mesh.get_surface_override_material(0) if gully_mesh != null else null
+	var ghost_standard := ghost_mat as StandardMaterial3D
+	check(
+		ghost_standard != null
+		and ghost_standard.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA
+		and ghost_standard.albedo_color.a < 0.5,
+		"faded house uses an alpha-blended ghost material"
+	)
+
+	# Spin through 8 yaw angles at two tight spots: the camera must never overlap a wall.
+	var overlap_total := 0
+	for spot in [Vector2(-17.75, 11.0), Vector2(-17.75, 13.0)]:
+		for a in range(8):
+			game.debug_place_rider(true, spot, TAU * float(a) / 8.0)
+			await frames(5)
+			overlap_total += camera_overlap_count()
+	check(overlap_total == 0, "camera never sits inside walls through a tight gully/corner sweep")
+
+	game.debug_place_rider(true, Vector2(-17.75, 13.0), PI * 0.5)
+	game.camera.snap()
+	check(camera_overlap_count() == 0 and game.camera.get_occlusion_fraction() < 1.0, "snap in a tight corner clamps the camera in front of the wall")
+	await frames(2)
+	check(camera_overlap_count() == 0, "camera stays outside the wall after snapping in a corner")
+
+	# Open road: camera eases back out and the faded house returns to solid.
+	game.debug_place_rider(true, Vector2(-30.0, 0.0), -PI * 0.5)
+	await frames(140)
+	check(game.camera.get_occlusion_fraction() > 0.98, "camera eases back out once the view is clear")
+	check(game.camera.get_active_fade_count() == 0 and not game.camera.is_node_faded(gully_e0), "building fades back to solid after the view clears")
+	var restored_override: Material = gully_mesh.get_surface_override_material(0) if gully_mesh != null else null
+	check(restored_override == null, "fade restore removes the temporary material override")
+	check(camera_overlap_count() == 0, "camera is clear on the open road")
+
+	# Outer boundary wall (WorldColliders) blocks the camera without fading.
+	game.debug_place_rider(true, Vector2(70.0, 0.0), PI * 0.5)
+	game.camera.snap()
+	await frames(5)
+	check(game.camera.get_occlusion_fraction() < 0.9, "camera pulls in at the outer boundary wall")
+	check(camera_overlap_count() == 0, "camera stays inside the boundary wall")
+	check(game.camera.get_active_fade_count() == 0, "boundary wall stops the camera without creating a fade state")
+	game.debug_place_rider(true, Vector2(-30.0, 0.0), -PI * 0.5)
+	game.camera.snap()
+	await frames(5)
+
+	# Menu orbit / leaving menu still snap cleanly, and shake still moves the camera.
+	game.camera.set_menu_view(true)
+	await frames(2)
+	check(game.camera.is_menu_view(), "menu orbit mode still works")
+	game.camera.set_menu_view(false)
+	await frames(2)
+	check(not game.camera.is_menu_view() and camera_overlap_count() == 0, "leaving menu orbit snaps back to a safe chase view")
+	game.camera.set_shake_enabled(true)
+	game.camera.add_shake(0.8)
+	await frames(2)
+	check(game.camera._shake_offset.length() > 0.01, "camera shake still offsets the view position")
+	game.camera.set_shake_enabled(false)
+	game.camera.set_shake_enabled(true)
 
 	# --- Tutorial: first run, skip, persistence, forced replay ---
 	game.debug_clear_tutorial_prefs()

@@ -56,6 +56,13 @@ func _ready() -> void:
 		_add_sign_label()
 
 	_add_collider()
+	_mark_camera_occluder()
+
+
+func _mark_camera_occluder() -> void:
+	# Layer 1 stays solid for driving; layer 2 lets the chase camera avoid/fade it.
+	set_collision_layer_value(2, true)
+	add_to_group("camera_occluder")
 
 
 func _add_collider() -> void:

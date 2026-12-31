@@ -63,6 +63,8 @@ func _ready() -> void:
 	_add_label("FLYOVER", Vector3(0.0, height + 1.06, deck_length * 0.5 + 0.5), 0.0)
 
 	add_child(mb.build_instance("RampMesh"))
+	set_collision_layer_value(2, true)
+	add_to_group("camera_occluder")
 
 
 func _add_slope(mb: MeshBuilder, surf_mid: Vector3, rot_x: float, seg_len: float, thick: float, kind: String) -> void:

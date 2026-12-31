@@ -92,6 +92,8 @@ func _ready() -> void:
 	col.shape = shape
 	col.position = Vector3(0.0, 4.5, 0.0)
 	add_child(col)
+	set_collision_layer_value(2, true)
+	add_to_group("camera_occluder")
 
 
 func _add_chaitya(mb: MeshBuilder, base: Vector3, yaw_deg: float) -> void:

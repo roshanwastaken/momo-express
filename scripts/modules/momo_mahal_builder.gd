@@ -69,6 +69,8 @@ func _ready() -> void:
 	col.shape = shape
 	col.position = Vector3(0.0, 5.1, 0.0)
 	add_child(col)
+	set_collision_layer_value(2, true)
+	add_to_group("camera_occluder")
 
 
 func _build_ground_front(mb: MeshBuilder, band_y: float) -> void:

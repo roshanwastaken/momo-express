@@ -99,3 +99,5 @@ func _ready() -> void:
 			mb.sphere(Vector3(gx, gy, gz), 0.115, Palette.MARIGOLD_LIGHT if i % 2 == 0 else Palette.MARIGOLD, Vector3.ONE, 6, 4, "toon")
 
 	add_child(mb.build_instance("GateMesh"))
+	set_collision_layer_value(2, true)
+	add_to_group("camera_occluder")

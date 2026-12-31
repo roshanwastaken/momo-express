@@ -210,6 +210,9 @@ func _add_peak(mb: MeshBuilder, angle: float, radius: float, base_r: float, heig
 func _build_colliders() -> void:
 	var body := StaticBody3D.new()
 	body.name = "WorldColliders"
+	# Layer 2 lets the chase camera stay in front of the outer boundary walls.
+	# It is not in the camera_occluder group, so it never fades.
+	body.set_collision_layer_value(2, true)
 	add_child(body)
 
 	# Driving ground: top surface exactly at y = 0.
