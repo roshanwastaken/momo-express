@@ -18,6 +18,9 @@ const PRESETS := {
 		"aggression": 0.3,
 		"stuck_time": 2.4,
 		"look_ahead": 2.4,
+		"boost_start_meter": 80.0,
+		"canister_detour_radius": 7.0,
+		"canister_seek_meter": 45.0,
 	},
 	"normal": {
 		"speed_scale": 0.92,
@@ -29,6 +32,9 @@ const PRESETS := {
 		"aggression": 0.6,
 		"stuck_time": 1.6,
 		"look_ahead": 3.0,
+		"boost_start_meter": 45.0,
+		"canister_detour_radius": 12.0,
+		"canister_seek_meter": 65.0,
 	},
 	"hard": {
 		"speed_scale": 1.0,
@@ -40,6 +46,9 @@ const PRESETS := {
 		"aggression": 0.95,
 		"stuck_time": 1.15,
 		"look_ahead": 3.6,
+		"boost_start_meter": 20.0,
+		"canister_detour_radius": 18.0,
+		"canister_seek_meter": 75.0,
 	},
 }
 
@@ -119,6 +128,27 @@ const PRESETS := {
 @export var throw_start_delay: float = 2.5
 @export var horn_start_delay: float = 4.0
 
+@export_group("Nitro & Canisters")
+## Meter level at which the AI starts spending its nitro boost.
+@export_range(0.0, 100.0, 1.0) var boost_start_meter: float = 45.0
+## While boosting, keep going until the meter drops below this.
+@export_range(0.0, 100.0, 1.0) var boost_stop_meter: float = 4.0
+## Minimum forward speed (m/s) before the AI dares to boost.
+@export var boost_min_speed: float = 3.2
+## Largest heading error (radians) allowed while boosting.
+@export var boost_max_heading_error: float = 0.35
+## Detour radius for an active canister while low on boost (0 = never detour).
+@export var canister_detour_radius: float = 12.0
+## Only look for a canister detour while the boost meter is at or below this.
+@export_range(0.0, 100.0, 1.0) var canister_seek_meter: float = 65.0
+## Only detour when the canister adds at most this many metres to the trip to
+## the delivery point (keeps detours "on the way" instead of zig-zagging).
+@export var canister_detour_extra: float = 9.0
+## Seconds to keep trying for one canister before ignoring it for a while.
+@export var canister_detour_timeout: float = 3.5
+## Seconds a timed-out canister is ignored before the AI tries again.
+@export var canister_ignore_seconds: float = 8.0
+
 var state: String = "deliver"
 var pending_actions: Array[String] = []
 
@@ -147,6 +177,10 @@ var _horn_timer: float = 0.0
 var _throttle: float = 0.0
 var _steer: float = 0.0
 var _brake: bool = false
+var _boost: bool = false
+var _detour_id: String = ""
+var _detour_left: float = 0.0
+var _detour_blocked: Dictionary = {}
 
 var _mistake_timer: float = 0.0
 var _mistake_left: float = 0.0
@@ -177,12 +211,19 @@ func set_difficulty(preset_name: String) -> void:
 	aggression = float(p["aggression"])
 	stuck_time = float(p["stuck_time"])
 	look_ahead = float(p["look_ahead"])
+	boost_start_meter = float(p.get("boost_start_meter", boost_start_meter))
+	canister_detour_radius = float(p.get("canister_detour_radius", canister_detour_radius))
+	canister_seek_meter = float(p.get("canister_seek_meter", canister_seek_meter))
 
 
 func reset() -> void:
 	_throttle = 0.0
 	_steer = 0.0
 	_brake = false
+	_boost = false
+	_detour_id = ""
+	_detour_left = 0.0
+	_detour_blocked.clear()
 	pending_actions.clear()
 	state = "deliver"
 	_path = []
@@ -223,10 +264,13 @@ func take_actions() -> Array[String]:
 
 ## One AI decision tick. `ctx` carries the live match context:
 ## delivery ({pos, id}), shop_inner, shop_outer, delivery_radius,
-## kick_range, kick_forward_reach, kick_ready, throw_ready, horn_ready.
+## kick_range, kick_forward_reach, kick_ready, throw_ready, horn_ready,
+## boost_meter and canisters ([{id, pos: Vector2, risky}]).
 func think(dt: float, ctx: Dictionary) -> void:
 	if _self == null or _opponent == null or _graph == null:
 		return
+	var boost_prev := _boost
+	_boost = false
 	var delivery: Dictionary = ctx["delivery"]
 	var delivery_pos: Vector3 = delivery["pos"]
 	var dlx := delivery_pos.x
@@ -239,10 +283,26 @@ func think(dt: float, ctx: Dictionary) -> void:
 	var kick_ready := bool(ctx.get("kick_ready", true))
 	var throw_ready := bool(ctx.get("throw_ready", true))
 	var horn_ready := bool(ctx.get("horn_ready", true))
+	var boost_meter := float(ctx.get("boost_meter", 0.0))
+	var canisters: Array = ctx.get("canisters", [])
 
 	_kick_timer = maxf(0.0, _kick_timer - dt)
 	_throw_timer = maxf(0.0, _throw_timer - dt)
 	_horn_timer = maxf(0.0, _horn_timer - dt)
+
+	for blocked_id in _detour_blocked.keys():
+		var blocked_left := float(_detour_blocked[blocked_id]) - dt
+		if blocked_left <= 0.0:
+			_detour_blocked.erase(blocked_id)
+		else:
+			_detour_blocked[blocked_id] = blocked_left
+	if _detour_id != "":
+		_detour_left -= dt
+		if _detour_left <= 0.0:
+			_detour_blocked[_detour_id] = canister_ignore_seconds
+			_detour_id = ""
+			_goal_key = ""
+			_replan_timer = 0.0
 
 	# Fair-play mistakes: short, occasional steering wobble / lift-off and
 	# the odd whiffed kick. Paused while reversing out of a stuck spot.
@@ -330,9 +390,24 @@ func think(dt: float, ctx: Dictionary) -> void:
 		var r := (shop_inner + shop_outer) * 0.5
 		var px := shop.x + cos(_restock_angle) * r
 		var pz := shop.y + sin(_restock_angle) * r
+		_detour_id = ""
 		_set_goal(px, pz, "shop", dt)
 	else:
-		_set_goal(dlx, dlz, "delivery:" + str(delivery.get("id", "")), dt)
+		var detour: Dictionary = {}
+		if dist_to_delivery > delivery_radius + 6.0:
+			detour = _pick_canister_detour(
+				pos, canisters, boost_meter, Vector2(dlx, dlz), dist_to_delivery
+			)
+		if not detour.is_empty():
+			var detour_id := str(detour["id"])
+			if detour_id != _detour_id:
+				_detour_id = detour_id
+				_detour_left = canister_detour_timeout
+			var cpos: Vector2 = detour["pos"]
+			_set_goal(cpos.x, cpos.y, "canister:" + detour_id, dt)
+		else:
+			_detour_id = ""
+			_set_goal(dlx, dlz, "delivery:" + str(delivery.get("id", "")), dt)
 
 	# --- Follow route / steer to goal ---
 	var target := _next_waypoint_target()
@@ -466,6 +541,31 @@ func think(dt: float, ctx: Dictionary) -> void:
 			if absf(opp_error) < 1.1:
 				desired_steer = clampf(-opp_error * steer_gain, -1.0, 1.0)
 
+	# Nitro boost: spend the meter on straights when the route is clear, but
+	# never charge into a bend (the extra speed would spill the steamer stack).
+	var upcoming_turn := float(upcoming.get("turn", 0.0))
+	var upcoming_dist := float(upcoming.get("dist", INF))
+	var near_turn := (
+		upcoming_turn > corner_start_angle
+		and upcoming_dist < corner_lookahead_base + absf(_self.speed) * corner_lookahead_speed + 4.0
+	)
+	var boost_wanted := (
+		boost_meter > 0.0
+		and _self.speed >= boost_min_speed
+		and absf(heading_error) <= boost_max_heading_error
+		and _mistake_left <= 0.0
+		and not in_restock_hold
+		and not in_delivery_hold
+		and not brake
+		and not near_turn
+		and new_throttle > 0.25
+		and dist > 6.0
+	)
+	if boost_prev:
+		_boost = boost_wanted and boost_meter > boost_stop_meter
+	else:
+		_boost = boost_wanted and boost_meter >= boost_start_meter
+
 	# Occasional horn, more often when recovering.
 	if _horn_timer <= 0.0 and horn_ready:
 		press("horn")
@@ -572,6 +672,45 @@ func _apply_inputs() -> void:
 	_self.throttle_input = _throttle
 	_self.steer_input = _steer
 	_self.handbrake_input = _brake
+	_self.boost_input = _boost
+
+
+## Nearest unblocked active canister worth a small on-the-way detour while low
+## on boost. Candidates that add more than `canister_detour_extra` metres to
+## the trip (or whose spot node is not on the waypoint graph) are skipped.
+func _pick_canister_detour(
+	pos: Vector2,
+	canisters: Array,
+	boost_meter: float,
+	delivery_pos: Vector2,
+	dist_to_delivery: float
+) -> Dictionary:
+	if canister_detour_radius <= 0.0 or boost_meter > canister_seek_meter:
+		return {}
+	if _self.steamer_count <= 0:
+		return {}
+	var best: Dictionary = {}
+	var best_d := canister_detour_radius
+	for entry in canisters:
+		if not (entry is Dictionary):
+			continue
+		var c := entry as Dictionary
+		var id := str(c.get("id", ""))
+		if id == "" or _detour_blocked.has(id):
+			continue
+		var cpos: Vector2 = c.get("pos", Vector2.ZERO)
+		var key := _graph.nearest_key(cpos)
+		if not _graph.nodes.has(key) or _graph.edges.get(key, []).is_empty():
+			continue
+		var d := pos.distance_to(cpos)
+		if d > best_d:
+			continue
+		var extra := d + cpos.distance_to(delivery_pos) - dist_to_delivery
+		if extra > canister_detour_extra:
+			continue
+		best_d = d
+		best = {"id": id, "pos": cpos}
+	return best
 
 
 ## Distance to the waypoint we are steering toward and how sharply the route
@@ -631,11 +770,33 @@ func _next_waypoint_target() -> Vector2:
 		var d := node.distance_to(pos)
 		var is_last := _path_index == _path.size() - 1
 		var reach := minf(look_ahead, 2.2) if is_last else look_ahead
+		if not is_last and _turn_at_index(_path_index) > 0.7:
+			# Reach sharp corners late so the scooter does not cut the corner
+			# through a building (e.g. entering the narrow gully shortcut).
+			reach = minf(reach, 1.5)
 		if d <= reach:
 			_path_index += 1
 			continue
 		return node
 	return _goal
+
+
+## Turn angle (radians, 0 = straight) at path waypoint `index`.
+func _turn_at_index(index: int) -> float:
+	if index < 0 or index >= _path.size() - 1:
+		return 0.0
+	var cur_key := str(_path[index])
+	var next_key := str(_path[index + 1])
+	if not _graph.nodes.has(cur_key) or not _graph.nodes.has(next_key):
+		return 0.0
+	var cur: Vector2 = _graph.pos(cur_key)
+	var nxt: Vector2 = _graph.pos(next_key)
+	var prev_pos := _self_pos()
+	if index > 0 and _graph.nodes.has(str(_path[index - 1])):
+		prev_pos = _graph.pos(str(_path[index - 1]))
+	var in_yaw := atan2(-(cur.x - prev_pos.x), -(cur.y - prev_pos.y))
+	var out_yaw := atan2(-(nxt.x - cur.x), -(nxt.y - cur.y))
+	return absf(wrapf(out_yaw - in_yaw, -PI, PI))
 
 
 ## Teleport the rival out of a permanent stuck spot on the next waypoint.
@@ -665,5 +826,6 @@ func _teleport_to_waypoint() -> bool:
 	_throttle = 0.0
 	_steer = 0.0
 	_brake = false
+	_boost = false
 	_apply_inputs()
 	return true

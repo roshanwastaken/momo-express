@@ -600,5 +600,339 @@ func _run() -> void:
 	check(not game.is_tutorial_active(), "tutorial ends after all five steps")
 	game.debug_clear_tutorial_prefs()
 
+	# --- Nitro canisters & boost meter ---
+	game.debug_set_tutorial_seen(true)
+	var game_actions := [
+		"accelerate", "brake_reverse", "steer_left", "steer_right",
+		"handbrake", "kick_left", "kick_right", "throw_momo", "horn", "boost",
+		"reset_scooter", "pause_game",
+	]
+	var boost_events := InputMap.action_get_events("boost")
+	check(InputMap.has_action("boost") and boost_events.size() >= 3, "boost action exists with keyboard + gamepad bindings")
+	var boost_has_key := false
+	var boost_has_joy_btn := false
+	var boost_has_joy_axis := false
+	for ev in boost_events:
+		if ev is InputEventKey and (ev as InputEventKey).physical_keycode == KEY_SHIFT:
+			boost_has_key = true
+		elif ev is InputEventJoypadButton:
+			boost_has_joy_btn = true
+		elif ev is InputEventJoypadMotion:
+			boost_has_joy_axis = true
+	check(boost_has_key and boost_has_joy_btn and boost_has_joy_axis, "boost is bound to Shift, a gamepad button and a gamepad axis")
+	var all_device_free := true
+	var all_have_gamepad := true
+	for action in game_actions:
+		if not InputMap.has_action(action):
+			all_device_free = false
+			continue
+		var evs := InputMap.action_get_events(action)
+		var has_pad := false
+		for ev in evs:
+			if ev.device != -1:
+				all_device_free = false
+			if ev is InputEventJoypadButton or ev is InputEventJoypadMotion:
+				has_pad = true
+		if not has_pad:
+			all_have_gamepad = false
+	check(all_device_free, "every gameplay input event keeps device -1")
+	check(all_have_gamepad, "every gameplay action has a gamepad binding")
+
+	# Canister layout: more in risky gullies than on main roads, all clear of walls.
+	await fresh_match()
+	check(game.canisters != null and game.canisters.total_count() == MapData.CANISTER_SPOTS.size(), "canister field builds every MapData spot (%d)" % game.canisters.total_count())
+	var risky_count := game.canisters.count_active(true)
+	var main_count := game.canisters.count_active(false) - risky_count
+	check(risky_count > main_count and main_count > 0, "risky lanes carry more canisters than main roads (%d vs %d)" % [risky_count, main_count])
+	var blocked_spots: Array[String] = []
+	var probe := SphereShape3D.new()
+	probe.radius = 0.45
+	for spot in MapData.CANISTER_SPOTS:
+		var sp: Vector3 = spot["pos"]
+		var q := PhysicsShapeQueryParameters3D.new()
+		q.shape = probe
+		q.transform = Transform3D(Basis.IDENTITY, sp + Vector3(0.0, 0.9, 0.0))
+		q.collision_mask = 1
+		q.collide_with_bodies = true
+		if not game.get_world_3d().direct_space_state.intersect_shape(q, 4).is_empty():
+			blocked_spots.append(str(spot["id"]))
+	check(blocked_spots.is_empty(), "every canister spot is clear of walls (%s)" % ", ".join(blocked_spots))
+
+	# Hinglish strings + sounds for the boost feature.
+	check(game.ui_text("hud.boost") != "hud.boost" and game.ui_text("hud.map") != "hud.map", "boost and map labels come from hinglish.json")
+	check(game.ui_text("hud.floatBoost", {"n": 45}).contains("45"), "float boost string fills in the amount")
+	check(game.meme_text("canister") != "" and game.meme_text("boost") != "", "canister and boost meme lines load")
+	check(game.sfx._streams.has("boost") and game.sfx._streams.has("canister"), "boost and canister sounds are synthesized")
+
+	# Pickup: riding through a canister refills the meter, hides it and toasts.
+	await fresh_match()
+	check(is_zero_approx(game.player.boost_meter), "new match starts with an empty boost meter")
+	var pick_id := "road_north"
+	var pick_pos: Vector2 = game.canisters.spot_pos(pick_id)
+	game.debug_place_rider(true, pick_pos, 0.0)
+	await frames(3)
+	check(is_equal_approx(game.player.boost_meter, FeelConfig.CANISTER_REFILL), "canister pickup refills the meter by %d" % int(FeelConfig.CANISTER_REFILL))
+	check(int(game.player_state.stats["canisters"]) == 1, "pickup counts on the player stats")
+	check(not game.canisters.is_spot_active(pick_id), "collected canister disappears")
+	check(game.canisters.respawn_left(pick_id) > FeelConfig.CANISTER_RESPAWN_SECONDS - 1.0, "collected canister starts its respawn timer")
+	var hud_toast := str(game.ui._hud._toast_text)
+	check(hud_toast != "" and (game._memes.get("canister", []) as Array).has(hud_toast), "pickup shows a Hinglish canister toast")
+	var float_spawned := false
+	for ft in game.ui._hud._float_texts:
+		if ft is Dictionary and str((ft as Dictionary).get("text", "")).begins_with("+"):
+			float_spawned = true
+	check(float_spawned, "pickup spawns a floating boost number")
+	var can_node := game.canisters.get_node_or_null("Canister_" + pick_id) as Node3D
+	check(can_node != null and not can_node.visible, "collected canister mesh is hidden")
+
+	# Proximity only, vertical tolerance, full meter refusal and partial cap.
+	await fresh_match()
+	var near_id := "road_west"
+	var near_pos: Vector2 = game.canisters.spot_pos(near_id)
+	game.debug_place_rider(true, near_pos + Vector2(3.0, 0.0), 0.0)
+	await frames(3)
+	check(is_zero_approx(game.player.boost_meter) and game.canisters.is_spot_active(near_id), "canister needs proximity to pick up")
+	check(game.canisters.collect_at(Vector3(near_pos.x, 12.0, near_pos.y), 0.0).is_empty(), "canister ignores riders far above or below (y tolerance)")
+	check(game.canisters.is_spot_active(near_id), "failed y check leaves the canister active")
+	check(game.canisters.collect_at(Vector3(near_pos.x, 0.0, near_pos.y), FeelConfig.BOOST_MAX).is_empty(), "collect_at refuses when the meter is full")
+	game.player.add_boost(FeelConfig.BOOST_MAX)
+	game.debug_place_rider(true, near_pos, 0.0)
+	await frames(3)
+	check(is_equal_approx(game.player.boost_meter, FeelConfig.BOOST_MAX) and int(game.player_state.stats["canisters"]) == 0, "full meter leaves the canister untouched")
+	await fresh_match()
+	game.player.add_boost(80.0)
+	game.debug_place_rider(true, game.canisters.spot_pos("gully_w_mid"), 0.0)
+	await frames(3)
+	check(is_equal_approx(game.player.boost_meter, FeelConfig.BOOST_MAX), "partial pickup caps the meter at BOOST_MAX")
+	check(int(game.player_state.stats["canisters"]) == 1, "partial pickup still counts")
+
+	# Respawn timer + reset_all.
+	await fresh_match()
+	var rp_id := "gully_e_mid"
+	game.debug_place_rider(true, game.canisters.spot_pos(rp_id), 0.0)
+	await frames(3)
+	check(not game.canisters.is_spot_active(rp_id), "canister offline after pickup")
+	game.debug_place_rider(true, Vector2(-20.0, 0.0), -PI * 0.5)
+	game.player.clear_boost()
+	await frames(1)
+	game.canisters.step(FeelConfig.CANISTER_RESPAWN_SECONDS - 2.0)
+	check(not game.canisters.is_spot_active(rp_id), "canister stays offline before the respawn time")
+	game.canisters.step(2.1)
+	check(game.canisters.is_spot_active(rp_id), "canister respawns after %d s" % int(FeelConfig.CANISTER_RESPAWN_SECONDS))
+	check(game.canisters.hud_snapshots().size() == game.canisters.total_count(), "HUD snapshots include respawning canisters")
+	game.canisters.collect_at(Vector3(near_pos.x, 0.0, near_pos.y), 0.0)
+	game.canisters.reset_all()
+	check(game.canisters.count_active(false) == game.canisters.total_count(), "reset_all reactivates every canister")
+
+	# HUD state carries boost + minimap keys and keeps the existing keys.
+	await fresh_match()
+	var hud_state := game.build_hud_state()
+	var hud_keys_ok := (
+		hud_state.has("boost_meter")
+		and hud_state.has("boost_max")
+		and hud_state.has("boost_active")
+		and hud_state.has("rival_boost_meter")
+		and hud_state.has("rival_boost_active")
+		and hud_state.has("map_half_x")
+		and hud_state.has("map_half_z")
+		and hud_state.has("canisters")
+	)
+	check(hud_keys_ok, "HUD state carries boost + minimap keys")
+	check(
+		is_equal_approx(float(hud_state.get("boost_max", 0.0)), FeelConfig.BOOST_MAX)
+		and float(hud_state.get("map_half_x", 0.0)) > 0.0
+		and float(hud_state.get("map_half_z", 0.0)) > 0.0,
+		"HUD boost max and minimap bounds are filled"
+	)
+	var snap: Array = hud_state.get("canisters", [])
+	var snap_ok := snap.size() == game.canisters.total_count()
+	for entry in snap:
+		if entry is Dictionary:
+			var e := entry as Dictionary
+			snap_ok = snap_ok and e.has("id") and e.has("pos") and e.has("active") and e.has("risky") and (e["pos"] is Vector2)
+		else:
+			snap_ok = false
+	check(snap_ok, "HUD canister snapshots carry id/pos/active/risky for the minimap")
+	check(
+		hud_state.has("player_score") and hud_state.has("time_left") and hud_state.has("delivery_pos") and hud_state.has("prompt"),
+		"existing HUD state keys remain (additive change)"
+	)
+
+	# Shift boost: hold drains the meter, raises speed and counts a boost.
+	await fresh_match()
+	game.debug_place_rider(true, Vector2(-60.0, 0.0), -PI * 0.5)
+	Input.action_press("accelerate")
+	await frames(60)
+	var plain_speed := game.player.speed
+	Input.action_release("accelerate")
+
+	await fresh_match()
+	game.debug_place_rider(true, Vector2(-60.0, 0.0), -PI * 0.5)
+	game.player.add_boost(60.0)
+	Input.action_press("accelerate")
+	Input.action_press("boost")
+	await frames(60)
+	check(game.player.is_boosting(), "holding Shift fires the nitro boost")
+	check(game.player.boost_meter < 42.0 and game.player.boost_meter > 10.0, "holding Shift drains the meter (%.1f left)" % game.player.boost_meter)
+	check(game.player.speed > plain_speed + 1.0, "nitro boost raises speed (%.1f vs %.1f)" % [game.player.speed, plain_speed])
+	check(int(game.player_state.stats.get("boosts", 0)) == 1, "boost activation counts on the stats")
+	var boost_toast := str(game.ui._hud._toast_text)
+	check(boost_toast != "" and (game._memes.get("boost", []) as Array).has(boost_toast), "first boost shows a Hinglish boost meme")
+	Input.action_release("boost")
+	Input.action_release("accelerate")
+	var meter_at_release := game.player.boost_meter
+	await frames(2)
+	check(not game.player.is_boosting(), "releasing Shift stops the boost")
+	await frames(20)
+	check(is_equal_approx(game.player.boost_meter, meter_at_release), "meter stops draining once Shift is released")
+
+	# Empty meter: no boost, same speed as plain riding.
+	await fresh_match()
+	game.debug_place_rider(true, Vector2(-60.0, 0.0), -PI * 0.5)
+	Input.action_press("accelerate")
+	Input.action_press("boost")
+	await frames(60)
+	check(not game.player.is_boosting() and is_zero_approx(game.player.boost_meter), "empty meter gives no boost")
+	check(absf(game.player.speed - plain_speed) < 0.25, "empty meter speed matches plain riding")
+	check(int(game.player_state.stats.get("boosts", 0)) == 0, "empty meter never counts a boost")
+	Input.action_release("boost")
+	Input.action_release("accelerate")
+
+	# Running dry stops the boost by itself.
+	await fresh_match()
+	game.debug_place_rider(true, Vector2(-60.0, 0.0), -PI * 0.5)
+	game.player.add_boost(6.0)
+	Input.action_press("accelerate")
+	await frames(15)
+	Input.action_press("boost")
+	await frames(30)
+	check(is_zero_approx(game.player.boost_meter), "holding boost empties the meter")
+	check(not game.player.is_boosting(), "boost stops when the meter runs dry")
+	check(int(game.player_state.stats.get("boosts", 0)) == 1, "short burst still counted one boost")
+	Input.action_release("boost")
+	Input.action_release("accelerate")
+
+	# Drift mini-boost stays separate and stacks on top of nitro.
+	await fresh_match()
+	game.debug_place_rider(true, Vector2(-60.0, 0.0), -PI * 0.5)
+	game.player.add_boost(100.0)
+	Input.action_press("accelerate")
+	Input.action_press("boost")
+	await frames(150)
+	var boost_only_speed := game.player.speed
+	Input.action_release("boost")
+	Input.action_release("accelerate")
+
+	await fresh_match()
+	game.debug_place_rider(true, Vector2(-60.0, 0.0), -PI * 0.5)
+	game.player.add_boost(100.0)
+	game.player.drift_boost_timer = 12.0
+	Input.action_press("accelerate")
+	Input.action_press("boost")
+	await frames(150)
+	check(game.player.is_drift_boosted() and game.player.is_boosting(), "drift mini-boost and nitro boost run together")
+	check(game.player.speed > boost_only_speed + 0.35, "drift mini-boost stacks extra speed on top of nitro (%.1f vs %.1f)" % [game.player.speed, boost_only_speed])
+	Input.action_release("boost")
+	Input.action_release("accelerate")
+
+	# Cap check: the same boost impulse reaches a higher top speed while the
+	# drift mini-boost is still running.
+	var nitro_cap := game.player.max_speed * game.player.speed_scale + FeelConfig.BOOST_EXTRA_SPEED
+	await fresh_match()
+	game.debug_place_rider(true, Vector2(-60.0, 0.0), -PI * 0.5)
+	game.player.add_boost(100.0)
+	game.player.speed = nitro_cap
+	Input.action_press("accelerate")
+	Input.action_press("boost")
+	await frames(2)
+	var boost_only_cap_speed := game.player.speed
+	check(boost_only_cap_speed <= nitro_cap + 0.2, "nitro alone tops out at the boost cap (%.2f)" % boost_only_cap_speed)
+	Input.action_release("boost")
+	Input.action_release("accelerate")
+
+	await fresh_match()
+	game.debug_place_rider(true, Vector2(-60.0, 0.0), -PI * 0.5)
+	game.player.add_boost(100.0)
+	game.player.drift_boost_timer = 12.0
+	game.player.speed = nitro_cap
+	Input.action_press("accelerate")
+	Input.action_press("boost")
+	await frames(2)
+	check(game.player.speed > boost_only_cap_speed + 1.0, "drift mini-boost lifts the nitro top-speed cap (%.2f vs %.2f)" % [game.player.speed, boost_only_cap_speed])
+	Input.action_release("boost")
+	Input.action_release("accelerate")
+
+	# Pause keeps the meter but drops the held boost; menu/restart clear it.
+	await fresh_match()
+	game.debug_place_rider(true, Vector2(-60.0, 0.0), -PI * 0.5)
+	game.player.add_boost(70.0)
+	Input.action_press("accelerate")
+	Input.action_press("boost")
+	await frames(30)
+	check(game.player.is_boosting(), "boosting before pause")
+	game.pause_match()
+	await frames(2)
+	check(not game.player.is_boosting() and not game.player.boost_input, "pause stops an active boost")
+	check(game.player.boost_meter > 0.0, "pause keeps the stored boost meter")
+	Input.action_release("boost")
+	Input.action_release("accelerate")
+	game.resume_match()
+	await frames(2)
+	check(game.player.boost_meter > 0.0 and not game.player.is_boosting(), "resume keeps the meter without auto-boosting")
+	game.go_to_menu()
+	await frames(2)
+	check(is_zero_approx(game.player.boost_meter) and game.canisters.count_active(false) == game.canisters.total_count(), "returning to menu clears the meter and refills canisters")
+	await fresh_match()
+	game.player.add_boost(80.0)
+	game.canisters.collect_at(Vector3(0.0, 0.0, -39.0), 0.0)
+	game.start_match()
+	game.debug_set_ai_paused(true)
+	await frames(2)
+	check(is_zero_approx(game.player.boost_meter) and int(game.player_state.stats.get("canisters", -1)) == 0, "restart clears the boost meter and stats")
+	check(game.canisters.count_active(false) == game.canisters.total_count(), "restart brings every canister back")
+
+	# AI detour picker: only on-the-way canisters when low on boost.
+	await fresh_match("normal")
+	var dgate: Dictionary = MapData.DELIVERY_POINTS[2]
+	var dpos := Vector2(dgate["pos"].x, dgate["pos"].z)
+	var from_pos := Vector2(0.0, -30.0)
+	var dist_delivery := from_pos.distance_to(dpos)
+	var test_cans := [{"id": "c1", "pos": Vector2(12.0, -30.0), "risky": false}]
+	game.ai.canister_detour_radius = 14.0
+	game.ai.canister_seek_meter = 65.0
+	game.ai.canister_detour_extra = 9.0
+	check(game.ai._pick_canister_detour(from_pos, test_cans, 0.0, dpos, dist_delivery).is_empty(), "AI skips a canister that adds too much distance to the delivery")
+	game.ai.canister_detour_extra = 25.0
+	var on_way: Dictionary = game.ai._pick_canister_detour(from_pos, test_cans, 0.0, dpos, dist_delivery)
+	check(not on_way.is_empty() and str(on_way.get("id", "")) == "c1", "AI picks a canister within its detour budget when low on meter")
+	check(game.ai._pick_canister_detour(from_pos, test_cans, 80.0, dpos, dist_delivery).is_empty(), "AI ignores canisters when its meter is already high enough")
+	game.ai.canister_detour_extra = 9.0
+
+	# AI live: detours onto a canister ahead, picks it up and spends the nitro.
+	await fresh_match("normal")
+	game.debug_force_delivery(2)
+	game.debug_place_rider(true, Vector2(-60.0, 0.0), -PI * 0.5)
+	game.debug_place_rider(false, Vector2(0.0, -35.0), 0.0)
+	game.rival.clear_boost()
+	game.debug_set_ai_paused(false)
+	var ai_canister := false
+	var ai_boost := false
+	for i in range(420):
+		await physics_frame
+		if int(game.rival_state.stats.get("canisters", 0)) >= 1:
+			ai_canister = true
+		if int(game.rival_state.stats.get("boosts", 0)) >= 1:
+			ai_boost = true
+		if ai_canister and ai_boost:
+			break
+	game.debug_set_ai_paused(true)
+	check(ai_canister, "AI rider detours to collect a canister (canisters=%d)" % int(game.rival_state.stats.get("canisters", 0)))
+	check(ai_boost, "AI rider spends collected nitro boost (boosts=%d)" % int(game.rival_state.stats.get("boosts", 0)))
+	check(game.rival.boost_meter < FeelConfig.CANISTER_REFILL, "AI boost drains its refilled meter")
+
+	game.go_to_menu()
+	await frames(2)
+	game.debug_clear_tutorial_prefs()
+
 	print("[rules] done, failures=", fails)
 	quit(0 if fails == 0 else 1)

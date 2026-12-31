@@ -70,6 +70,24 @@ func _touch_tap(pos: Vector2) -> void:
 	await frames(2)
 
 
+func _mouse_move(pos: Vector2) -> void:
+	var mm := InputEventMouseMotion.new()
+	mm.position = pos
+	mm.global_position = pos
+	Input.parse_input_event(mm)
+	await process_frame
+
+
+func _mouse_button(pos: Vector2, pressed: bool) -> void:
+	var mb := InputEventMouseButton.new()
+	mb.button_index = MOUSE_BUTTON_LEFT
+	mb.pressed = pressed
+	mb.position = pos
+	mb.global_position = pos
+	Input.parse_input_event(mb)
+	await process_frame
+
+
 func _menu_point(stage_pos: Vector2) -> Vector2:
 	return game.ui._menu._stage_offset() + stage_pos
 
@@ -332,6 +350,110 @@ func _run() -> void:
 	await _finish_match("win")
 	await _mouse_click(_result_point(CounterResult.AGAIN_POS))
 	check(game.state == Game.State.PLAYING and game.time_left > 119.0, "result Phir khelo click restarts match")
+
+	# --- Task 3: minimap, boost chip and touch boost button ---
+	await _fresh_match()
+	await frames(5)
+	var hud = game.ui._hud
+	check(hud.strings.has("hud.boost") and hud.strings.has("hud.map") and hud.strings.has("hud.floatBoost"), "HUD exposes Hinglish boost/map strings")
+	check(hud._state.has("canisters") and (hud._state["canisters"] as Array).size() == game.canisters.total_count(), "HUD state carries every canister for the minimap")
+	check(float(hud._state.get("map_half_x", 0.0)) > 0.0 and float(hud._state.get("map_half_z", 0.0)) > 0.0, "HUD minimap bounds are set")
+	check(is_equal_approx(float(hud._state.get("boost_max", 0.0)), FeelConfig.BOOST_MAX), "HUD knows the boost meter maximum")
+	var bpos: Vector2 = hud._boost_button_pos()
+	check(bpos.distance_to(Vector2(hud.size.x - 64.0, hud.size.y - 64.0)) < 1.0, "boost touch button sits in the bottom-right corner")
+	check(hud._boost_hit(bpos) and not hud._boost_hit(bpos + Vector2(-140.0, -140.0)), "boost button hit test matches its circle")
+
+	# Minimap snapshot reflects a collected canister as respawning.
+	var cid := "road_west"
+	var cpos: Vector2 = game.canisters.spot_pos(cid)
+	game.canisters.collect_at(Vector3(cpos.x, 0.0, cpos.y), 0.0)
+	await frames(5)
+	var off_in_state := false
+	for entry in hud._state.get("canisters", []):
+		if entry is Dictionary and str((entry as Dictionary).get("id", "")) == cid:
+			off_in_state = not bool((entry as Dictionary).get("active", true))
+	check(off_in_state, "minimap state marks a collected canister as respawning")
+
+	# Boost chip follows a pickup.
+	game.debug_place_rider(true, game.canisters.spot_pos("gully_e_mid"), 0.0)
+	await frames(6)
+	check(game.player.boost_meter > 0.0 and float(hud._state.get("boost_meter", 0.0)) > 0.0, "HUD boost chip follows a canister pickup")
+
+	# Touch boost button: press and hold boosts, release stops.
+	await _fresh_match()
+	await frames(4)
+	game.debug_place_rider(true, Vector2(-60.0, 0.0), -PI * 0.5)
+	game.player.add_boost(60.0)
+	Input.action_press("accelerate")
+	await frames(30)
+	var held_events: Array[bool] = []
+	game.ui.boost_held_changed.connect(func(held: bool) -> void: held_events.append(held))
+	bpos = hud._boost_button_pos()
+	var boost_screen_pos: Vector2 = hud.position + bpos
+	await _mouse_move(boost_screen_pos)
+	await _mouse_button(boost_screen_pos, true)
+	await frames(3)
+	check(held_events.size() == 1 and held_events[0] and hud._pressed_boost, "holding the HUD boost button emits boost_held_changed(true)")
+	check(game.player.touch_boost, "held boost button reaches the player scooter")
+	await frames(15)
+	check(game.player.is_boosting() and game.player.boost_meter < 59.0, "touch boost drains meter and fires nitro")
+	await _mouse_button(boost_screen_pos, false)
+	await frames(2)
+	check(held_events.size() == 2 and not held_events[1] and not hud._pressed_boost, "releasing the HUD boost button emits boost_held_changed(false)")
+	check(not game.player.touch_boost and not game.player.is_boosting(), "releasing the touch button stops the boost")
+	Input.action_release("accelerate")
+
+	# Dragging off the button before releasing still releases the hold.
+	await _fresh_match()
+	await frames(4)
+	await _mouse_move(boost_screen_pos)
+	await _mouse_button(boost_screen_pos, true)
+	await frames(1)
+	check(game.player.touch_boost, "second hold starts touch boost")
+	var off_pos := boost_screen_pos + Vector2(-160.0, -160.0)
+	await _mouse_move(off_pos)
+	await _mouse_button(off_pos, false)
+	await frames(2)
+	check(not game.player.touch_boost and not hud._pressed_boost, "dragging off the boost button releases the hold")
+
+	# Tapping the button leaves no stuck hold.
+	await _touch_tap(boost_screen_pos)
+	await frames(1)
+	check(not game.player.touch_boost and not hud._pressed_boost, "tapping the touch boost button leaves no stuck hold")
+
+	# Holding boost and pressing pause releases boost, then pauses.
+	await _fresh_match()
+	await frames(4)
+	game.player.add_boost(50.0)
+	await _mouse_move(boost_screen_pos)
+	await _mouse_button(boost_screen_pos, true)
+	await frames(2)
+	check(game.player.touch_boost, "boost held before pause click")
+	held_events.clear()
+	await _mouse_click(hud.position + hud._pause_pos())
+	await frames(2)
+	check(game.state == Game.State.PAUSED and not game.player.touch_boost and not hud._pressed_boost, "pressing pause releases the held boost button")
+	check(held_events.has(false), "pressing pause emits boost_held_changed(false)")
+	game.resume_match()
+	await frames(2)
+
+	# Pause via keyboard while holding touch boost also releases it.
+	await _fresh_match()
+	await frames(4)
+	await _mouse_move(boost_screen_pos)
+	await _mouse_button(boost_screen_pos, true)
+	await frames(2)
+	check(game.player.touch_boost, "boost held before keyboard pause")
+	game.pause_match()
+	await frames(2)
+	check(not game.player.touch_boost and not hud._pressed_boost and not game.player.boost_active, "pause_match releases the touch boost hold")
+	await _mouse_button(boost_screen_pos, false)
+	await frames(1)
+	game.go_to_menu()
+	await frames(2)
+	check(not game.player.touch_boost and game.state == Game.State.MENU, "leaving to menu clears any held boost")
+	await _fresh_match()
+	await frames(3)
 
 	game.debug_clear_tutorial_prefs()
 	print("[ui] done, failures=", fails)

@@ -17,6 +17,8 @@ signal shake_toggled(enabled: bool)
 signal tutorial_requested
 signal tutorial_skip_pressed
 signal settings_closed
+## Emitted while the HUD touch boost button is held / released.
+signal boost_held_changed(held: bool)
 
 const BUNDLE_PATH := "res://data/hinglish.json"
 const DIFFS: Array[String] = ["easy", "normal", "hard"]
@@ -74,6 +76,7 @@ func _build() -> void:
 	_root.add_child(_hud)
 	_hud.pause_pressed.connect(func() -> void: pause_pressed.emit())
 	_hud.tutorial_skip_pressed.connect(func() -> void: tutorial_skip_pressed.emit())
+	_hud.boost_held_changed.connect(func(held: bool) -> void: boost_held_changed.emit(held))
 
 	# --- Pause (taped shop notice) ---
 	_pause = CounterPause.new()
@@ -237,6 +240,12 @@ func show_banner(text: String) -> void:
 func spawn_float_text(text: String, anchor: String, color: String = "red") -> void:
 	if _hud != null:
 		_hud.spawn_float_text(text, anchor, color)
+
+
+## Release the touch boost hold on the HUD (pause / menu / finish / restart).
+func clear_touch_boost() -> void:
+	if _hud != null:
+		_hud.clear_touch_boost()
 
 
 # ---------------------------------------------------------------------------

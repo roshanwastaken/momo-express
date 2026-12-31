@@ -75,6 +75,26 @@ const DELIVERY_POINTS := [
 	},
 ]
 
+## Gas-canister pickup spots for the nitro boost meter. Narrow gullies,
+## the brick shortcut and the flyover ramp carry more canisters (risky lanes)
+## than the wide main roads. Keys are stable ids used by HUD/AI and tests.
+const CANISTER_SPOTS := [
+	{"id": "gully_w_mid", "pos": Vector3(-34.0, 0.0, -13.0), "risky": true},
+	{"id": "gully_w_south", "pos": Vector3(-34.0, 0.0, 13.0), "risky": true},
+	{"id": "gully_e_north", "pos": Vector3(34.0, 0.0, -39.0), "risky": true},
+	{"id": "gully_e_mid", "pos": Vector3(34.0, 0.0, 13.0), "risky": true},
+	{"id": "gully_n_west", "pos": Vector3(-51.0, 0.0, -26.0), "risky": true},
+	{"id": "gully_n_east", "pos": Vector3(17.0, 0.0, -26.0), "risky": true},
+	{"id": "gully_s_west", "pos": Vector3(-51.0, 0.0, 26.0), "risky": true},
+	{"id": "gully_s_east", "pos": Vector3(51.0, 0.0, 26.0), "risky": true},
+	{"id": "shortcut_gully", "pos": Vector3(-17.75, 0.0, 13.0), "risky": true},
+	{"id": "flyover_ramp", "pos": Vector3(-51.0, 2.0, -39.0), "risky": true},
+	{"id": "road_north", "pos": Vector3(0.0, 0.0, -39.0), "risky": false},
+	{"id": "road_west", "pos": Vector3(-68.0, 0.0, 13.0), "risky": false},
+	{"id": "road_east", "pos": Vector3(68.0, 0.0, -13.0), "risky": false},
+	{"id": "road_south", "pos": Vector3(17.0, 0.0, 52.0), "risky": false},
+]
+
 ## Extra waypoints beyond the road grid (Vector2 = x, z).
 const EXTRA_NODES := {
 	"restock": Vector2(-10.5, -10.5),
@@ -94,10 +114,15 @@ const EXTRA_EDGES := [
 	["temple", "n:5,2", true],
 	["bazaar", "n:7,6", true],
 	["bazaar", "n:7,8", true],
-	# Drivable gully shortcut through the block at column 1, row 2.
-	["n:3,4", "n:3,6", true],
-	# Ramp flyover shortcut through the block at column 0, row 0.
-	["n:1,0", "n:1,2", true],
+	# Drivable gully shortcut through the block at column 1, row 2, split at the
+	# mid-block node n:3,5 (where the narrow-gully canister sits) so routes stay
+	# on the alley line and can target the midpoint directly.
+	["n:3,4", "n:3,5", true],
+	["n:3,5", "n:3,6", true],
+	# Ramp flyover shortcut through the block at column 0, row 0, split at the
+	# ramp-deck mid node n:1,1 (canister on the ramp).
+	["n:1,0", "n:1,1", true],
+	["n:1,1", "n:1,2", true],
 ]
 
 

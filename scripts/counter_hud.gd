@@ -8,11 +8,16 @@ extends Control
 
 signal pause_pressed
 signal tutorial_skip_pressed
+## Emitted when the touch boost button is pressed (true) or released (false).
+signal boost_held_changed(held: bool)
 
 const HUD_MARGIN := 14.0
 const TOAST_LIFE := 2.4
 const BANNER_LIFE := 1.0
 const SKIP_ROT_DEG := 1.4
+const BOOST_BTN_RADIUS := 42.0
+const BOOST_BTN_HIT_RADIUS := 48.0
+const MAP_CANISTER_COLOR := Color("#c77a12")
 
 var strings: Dictionary = {}
 
@@ -29,6 +34,8 @@ var _hover_pause := false
 var _pressed_pause := false
 var _hover_skip := false
 var _pressed_skip := false
+var _hover_boost := false
+var _pressed_boost := false
 var _edge_time := 0.0
 var _float_texts: Array[Dictionary] = []
 var _float_rng := RandomNumberGenerator.new()
@@ -59,10 +66,21 @@ func reset_animations() -> void:
 	_pressed_pause = false
 	_hover_skip = false
 	_pressed_skip = false
+	clear_touch_boost()
+	_hover_boost = false
 	_edge_time = 0.0
 	_float_texts.clear()
 	_has_state = false
 	queue_redraw()
+
+
+## Release the touch boost hold and tell the game if it was held.
+func clear_touch_boost() -> void:
+	_hover_boost = false
+	if _pressed_boost:
+		_pressed_boost = false
+		boost_held_changed.emit(false)
+		queue_redraw()
 
 
 ## Floating score / loss text near a rider's HUD slip. `anchor`: "player" or
@@ -166,6 +184,21 @@ func _skip_hit(pos: Vector2) -> bool:
 	return absf(d.x) <= 70.0 and absf(d.y) <= 24.0
 
 
+## Centre of the round touch/mouse boost button (bottom-right corner).
+func _boost_button_pos() -> Vector2:
+	return Vector2(size.x - HUD_MARGIN - 50.0, size.y - HUD_MARGIN - 50.0)
+
+
+func _boost_hit(pos: Vector2) -> bool:
+	return pos.distance_to(_boost_button_pos()) <= BOOST_BTN_HIT_RADIUS
+
+
+func _release_boost_if_held() -> void:
+	if _pressed_boost:
+		_pressed_boost = false
+		boost_held_changed.emit(false)
+
+
 func _gui_input(event: InputEvent) -> void:
 	if not is_visible_in_tree() or not _has_state:
 		return
@@ -173,10 +206,12 @@ func _gui_input(event: InputEvent) -> void:
 		var pos := (event as InputEventMouseMotion).position
 		var hp := _pause_hit(pos)
 		var hs := _skip_hit(pos)
-		if hp != _hover_pause or hs != _hover_skip:
+		var hb := _boost_hit(pos)
+		if hp != _hover_pause or hs != _hover_skip or hb != _hover_boost:
 			_hover_pause = hp
 			_hover_skip = hs
-			mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if (hp or hs) else Control.CURSOR_ARROW
+			_hover_boost = hb
+			mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if (hp or hs or hb) else Control.CURSOR_ARROW
 			queue_redraw()
 	elif event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
@@ -184,30 +219,54 @@ func _gui_input(event: InputEvent) -> void:
 			return
 		var over_pause := _pause_hit(mb.position)
 		var over_skip := _skip_hit(mb.position)
+		var over_boost := _boost_hit(mb.position)
 		if mb.pressed:
 			if over_pause:
+				_release_boost_if_held()
 				_pressed_pause = true
 				_pressed_skip = false
 				_hover_pause = true
 				_hover_skip = false
+				_hover_boost = false
 				accept_event()
 				queue_redraw()
 			elif over_skip:
+				_release_boost_if_held()
 				_pressed_skip = true
 				_pressed_pause = false
 				_hover_skip = true
 				_hover_pause = false
+				_hover_boost = false
 				accept_event()
 				queue_redraw()
-			elif _hover_pause or _hover_skip:
+			elif over_boost:
+				_pressed_pause = false
+				_pressed_skip = false
 				_hover_pause = false
 				_hover_skip = false
+				_hover_boost = true
+				if not _pressed_boost:
+					_pressed_boost = true
+					boost_held_changed.emit(true)
+				accept_event()
+				queue_redraw()
+			elif _hover_pause or _hover_skip or _hover_boost:
+				_hover_pause = false
+				_hover_skip = false
+				_hover_boost = false
 				queue_redraw()
 		else:
 			var was_pause := _pressed_pause
 			var was_skip := _pressed_skip
+			var was_boost := _pressed_boost
 			_pressed_pause = false
 			_pressed_skip = false
+			_pressed_boost = false
+			if was_boost:
+				boost_held_changed.emit(false)
+			_hover_pause = over_pause
+			_hover_skip = over_skip
+			_hover_boost = over_boost
 			if was_pause and over_pause:
 				accept_event()
 				queue_redraw()
@@ -217,8 +276,6 @@ func _gui_input(event: InputEvent) -> void:
 				queue_redraw()
 				tutorial_skip_pressed.emit()
 			else:
-				_hover_pause = over_pause
-				_hover_skip = over_skip
 				queue_redraw()
 
 
@@ -227,8 +284,20 @@ func _on_mouse_exited() -> void:
 	_pressed_pause = false
 	_hover_skip = false
 	_pressed_skip = false
+	_hover_boost = false
+	if _pressed_boost:
+		_pressed_boost = false
+		boost_held_changed.emit(false)
 	mouse_default_cursor_shape = Control.CURSOR_ARROW
 	queue_redraw()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_VISIBILITY_CHANGED and not is_visible_in_tree():
+		_hover_boost = false
+		if _pressed_boost:
+			_pressed_boost = false
+			boost_held_changed.emit(false)
 
 
 # ---------------------------------------------------------------------------
@@ -290,10 +359,13 @@ func _draw() -> void:
 	_draw_rival(w)
 	_draw_clock(w)
 	_draw_order_slip(w)
+	_draw_minimap(w)
 	_draw_prompt(w, h)
 	_draw_restock_chip(w, h)
 	_draw_controls(h)
+	_draw_boost_meter()
 	_draw_pause_button()
+	_draw_boost_button()
 	_draw_tip_warning(w, h)
 	_draw_toast(w)
 	_draw_banner(w, h)
@@ -421,6 +493,201 @@ func _draw_order_slip(w: float) -> void:
 	if dprog > 0.004:
 		var fill_col := CounterStyle.RED if vip else CounterStyle.BLUE
 		CounterStyle.draw_bar(self, Vector2(-84.0, 71.0), 168.0, 5.5, dprog, fill_col, Color(CounterStyle.INK, 0.14))
+
+
+# ---------------------------------------------------------------------------
+# Minimap (counter-style "Naksha") & nitro boost HUD
+# ---------------------------------------------------------------------------
+
+func _minimap_center(w: float) -> Vector2:
+	return Vector2(w - HUD_MARGIN - 86.0, 388.0)
+
+
+func _draw_map_dashes(a: Vector2, b: Vector2, color: Color, width: float = 1.6, dash: float = 3.0, gap: float = 2.6) -> void:
+	var delta := b - a
+	var length := delta.length()
+	if length < 0.01:
+		return
+	var dir := delta / length
+	var t := 0.0
+	while t < length:
+		var t1 := minf(t + dash, length)
+		draw_line(a + dir * t, a + dir * t1, color, width, true)
+		t += dash + gap
+
+
+func _draw_map_arrow(center: Vector2, yaw: float, arrow_size: float, fill: Color) -> void:
+	var fwd := Vector2(-sin(yaw), -cos(yaw))
+	var right := Vector2(cos(yaw), -sin(yaw))
+	var pts := PackedVector2Array([
+		center + fwd * arrow_size * 1.35,
+		center - fwd * arrow_size * 0.85 - right * arrow_size * 0.85,
+		center - fwd * arrow_size * 0.85 + right * arrow_size * 0.85,
+	])
+	draw_colored_polygon(pts, fill)
+	draw_polyline(
+		PackedVector2Array([pts[0], pts[1], pts[2], pts[0]]),
+		CounterStyle.CREAM_LIGHT,
+		1.3,
+		true
+	)
+
+
+func _draw_minimap(w: float) -> void:
+	var c := _minimap_center(w)
+	var rot := deg_to_rad(-0.9)
+	_paper("paper_hud_map", c, rot)
+	draw_set_transform(c, rot, Vector2.ONE)
+	var f_disp := CounterStyle.display_bold()
+	draw_string(f_disp, Vector2(-73.0, -50.0), _t("hud.map"), HORIZONTAL_ALIGNMENT_LEFT, -1, 17, CounterStyle.INK_SOFT)
+
+	var half_x := maxf(float(_state.get("map_half_x", MapData.DRIVE_HALF_X)), 1.0)
+	var half_z := maxf(float(_state.get("map_half_z", MapData.DRIVE_HALF_Z)), 1.0)
+	var rect_w := 144.0
+	var rect_h := 106.0
+	var scale := minf(rect_w / (half_x * 2.0), rect_h / (half_z * 2.0))
+	var center := Vector2(0.0, 16.0)
+	var half_w := half_x * scale
+	var half_h := half_z * scale
+
+	# Road grid: wider main roads, lighter gullies.
+	for row in MapData.ROAD_ROWS:
+		var z: float = MapData.ZS[row]
+		var width := MapData.road_width_z(z) * scale
+		var gully := width < MapData.MAIN_ROAD_WIDTH * scale - 0.01
+		var road_col := Color(CounterStyle.INK, 0.17 if gully else 0.25)
+		draw_line(center + Vector2(-half_w, z * scale), center + Vector2(half_w, z * scale), road_col, width, true)
+	for col in MapData.ROAD_COLS:
+		var x: float = MapData.XS[col]
+		var width := MapData.road_width_x(x) * scale
+		var gully := width < MapData.MAIN_ROAD_WIDTH * scale - 0.01
+		var road_col := Color(CounterStyle.INK, 0.17 if gully else 0.25)
+		draw_line(center + Vector2(x * scale, -half_h), center + Vector2(x * scale, half_h), road_col, width, true)
+
+	# Risky shortcuts: narrow brick gully and the flyover ramp.
+	var risky_col := Color(CounterStyle.RED, 0.62)
+	_draw_map_dashes(center + Vector2(-17.75, 4.6) * scale, center + Vector2(-17.75, 21.4) * scale, risky_col)
+	_draw_map_dashes(center + Vector2(-51.0, -48.2) * scale, center + Vector2(-51.0, -29.8) * scale, risky_col)
+
+	# Hand-drawn map frame.
+	var tl := center + Vector2(-half_w, -half_h)
+	var br := center + Vector2(half_w, half_h)
+	var border := Color(CounterStyle.INK, 0.42)
+	CounterStyle.wobble_line(self, tl, Vector2(br.x, tl.y), border, 1.5, 0.6, 0.4)
+	CounterStyle.wobble_line(self, Vector2(br.x, tl.y), br, border, 1.5, 0.6, 1.3)
+	CounterStyle.wobble_line(self, br, Vector2(tl.x, br.y), border, 1.5, 0.6, 2.1)
+	CounterStyle.wobble_line(self, Vector2(tl.x, br.y), tl, border, 1.5, 0.6, 2.9)
+
+	# Canisters: solid dot when active (red ring = risky lane), hollow ring while respawning.
+	var canisters: Array = _state.get("canisters", [])
+	for entry in canisters:
+		if not (entry is Dictionary):
+			continue
+		var cdict := entry as Dictionary
+		var cpos: Vector2 = cdict.get("pos", Vector2.ZERO)
+		if absf(cpos.x) > half_x or absf(cpos.y) > half_z:
+			continue
+		var p := center + cpos * scale
+		if bool(cdict.get("active", true)):
+			if bool(cdict.get("risky", false)):
+				draw_arc(p, 3.9, 0.0, TAU, 12, Color(CounterStyle.RED, 0.42), 1.3, true)
+				draw_circle(p, 2.6, CounterStyle.RED)
+			else:
+				draw_circle(p, 2.5, MAP_CANISTER_COLOR)
+		else:
+			draw_arc(p, 2.4, 0.0, TAU, 10, Color(CounterStyle.INK, 0.28), 1.2, true)
+
+	# Delivery target ring (red pulsing while VIP).
+	var dp: Vector2 = _state.get("delivery_pos", Vector2.ZERO)
+	if absf(dp.x) <= half_x and absf(dp.y) <= half_z:
+		var dp_local := center + dp * scale
+		var vip := bool(_state.get("vip_active", false))
+		var dcol := CounterStyle.RED if vip else CounterStyle.BLUE
+		var pulse := 1.0 + (0.14 * sin(_edge_time * 5.0) if vip else 0.0)
+		CounterStyle.wobble_circle(self, dp_local, 5.8 * pulse, Color(dcol, 0.9), 2.0, 0.5, 0.8, 26)
+		draw_circle(dp_local, 2.5, dcol)
+		draw_circle(dp_local, 1.1, CounterStyle.CREAM_LIGHT)
+
+	# Rival marker (blue arrow) and player marker (red arrow, always on top).
+	var rpos: Vector2 = _state.get("rival_pos", Vector2.ZERO)
+	if absf(rpos.x) <= half_x + 2.0 and absf(rpos.y) <= half_z + 2.0:
+		var r_local := center + rpos * scale
+		if bool(_state.get("rival_boost_active", false)):
+			draw_arc(r_local, 8.0, 0.0, TAU, 14, Color(CounterStyle.BLUE, 0.55), 1.6, true)
+		_draw_map_arrow(r_local, float(_state.get("rival_yaw", 0.0)), 4.4, CounterStyle.BLUE)
+
+	var ppos: Vector2 = _state.get("player_pos", Vector2.ZERO)
+	var p_clamped := Vector2(clampf(ppos.x, -half_x, half_x), clampf(ppos.y, -half_z, half_z))
+	var p_local := center + p_clamped * scale
+	if bool(_state.get("boost_active", false)):
+		draw_arc(p_local, 8.6, 0.0, TAU, 14, Color(CounterStyle.RED, 0.5), 1.6, true)
+	_draw_map_arrow(p_local, float(_state.get("player_yaw", 0.0)), 5.6, CounterStyle.RED)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+func _draw_boost_meter() -> void:
+	var c := Vector2(HUD_MARGIN + 112.0 + 75.0, 152.0)
+	var rot := deg_to_rad(0.7)
+	_paper("paper_hud_chip", c, rot)
+	draw_set_transform(c, rot, Vector2.ONE)
+	var f := CounterStyle.display_bold()
+	var active := bool(_state.get("boost_active", false))
+	var max_m := maxf(float(_state.get("boost_max", FeelConfig.BOOST_MAX)), 0.01)
+	var meter := clampf(float(_state.get("boost_meter", 0.0)), 0.0, max_m)
+	var ratio := meter / max_m
+	var label_col := CounterStyle.RED if active else CounterStyle.INK
+	draw_string(f, Vector2(-61.0, 6.5), _t("hud.boost"), HORIZONTAL_ALIGNMENT_LEFT, -1, 17, label_col)
+	var bar_x := 1.0
+	var bar_w := 59.0
+	var track := Color(CounterStyle.INK, 0.15)
+	var fill := CounterStyle.RED if active else MAP_CANISTER_COLOR
+	CounterStyle.draw_bar(self, Vector2(bar_x, 0.0), bar_w, 7.5, ratio, fill, track)
+	var tick_col := Color(CounterStyle.INK, 0.36)
+	for n in [1, 2]:
+		var frac := (FeelConfig.CANISTER_REFILL * float(n)) / max_m
+		if frac < 0.97:
+			var tx := bar_x + bar_w * frac
+			draw_line(Vector2(tx, -5.2), Vector2(tx, 5.2), tick_col, 1.4, true)
+	if active:
+		var pulse := 0.5 + 0.5 * sin(_edge_time * 16.0)
+		draw_rect(
+			Rect2(Vector2(bar_x - 2.0, -5.75), Vector2(bar_w + 4.0, 11.5)),
+			Color(CounterStyle.RED, 0.45 + 0.35 * pulse),
+			false,
+			1.6
+		)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+func _draw_boost_button() -> void:
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	var c := _boost_button_pos()
+	var active := bool(_state.get("boost_active", false))
+	var hovered := _hover_boost and not _pressed_boost
+	if hovered:
+		c.y -= 2.0
+	elif _pressed_boost:
+		c.y += 1.5
+	var max_m := maxf(float(_state.get("boost_max", FeelConfig.BOOST_MAX)), 0.01)
+	var ratio := clampf(float(_state.get("boost_meter", 0.0)) / max_m, 0.0, 1.0)
+	var has_meter := ratio > 0.005
+	var lit := _pressed_boost or active
+	var radius := BOOST_BTN_RADIUS
+	draw_circle(c + Vector2(3.0, 4.0), radius + 1.0, Color(0.12, 0.09, 0.08, 0.22))
+	var fill := CounterStyle.CREAM_LIGHT if has_meter else Color(CounterStyle.CREAM_LIGHT, 0.74)
+	if lit:
+		fill = CounterStyle.RED
+	draw_circle(c, radius, fill)
+	var ring_col := CounterStyle.RED if lit else (CounterStyle.INK if has_meter else Color(CounterStyle.INK, 0.45))
+	CounterStyle.wobble_circle(self, c, radius, ring_col, 2.8, 1.1, _edge_time * 0.4 + 1.3)
+	CounterStyle.wobble_circle(self, c, radius - 5.0, Color(ring_col, 0.32), 1.3, 0.7, -_edge_time * 0.3, 30)
+	var f := CounterStyle.display_bold()
+	var text_col := CounterStyle.CREAM_LIGHT if lit else (CounterStyle.INK if has_meter else Color(CounterStyle.INK, 0.45))
+	CounterStyle.draw_text_centered(self, f, _t("touch.boost"), c + Vector2(0.0, -6.0), 19, text_col)
+	var bar_w := 40.0
+	var bar_track := Color(CounterStyle.CREAM_LIGHT, 0.38) if lit else Color(CounterStyle.INK, 0.15)
+	var bar_fill := CounterStyle.CREAM_LIGHT if lit else MAP_CANISTER_COLOR
+	CounterStyle.draw_bar(self, Vector2(c.x - bar_w * 0.5, c.y + 14.0), bar_w, 5.5, ratio, bar_fill, bar_track)
 
 
 func _draw_prompt(w: float, h: float) -> void:

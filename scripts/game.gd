@@ -20,7 +20,7 @@ enum State { MENU, PLAYING, PAUSED, RESULT }
 
 const PLAYER_ID := 0
 const RIVAL_ID := 1
-const HUD_INTERVAL := 0.08
+const HUD_INTERVAL := 0.04
 const IMPACT_POOL_SIZE := 8
 const IMPACT_LIFE := 0.3
 const THROW_GRACE := 0.16
@@ -41,6 +41,8 @@ class RiderState:
 		"throws": 0,
 		"momo_hits": 0,
 		"steamers_lost": 0,
+		"canisters": 0,
+		"boosts": 0,
 	}
 
 
@@ -59,6 +61,7 @@ class ImpactFx:
 @export var ai_path: NodePath = ^"AI"
 @export var beacon_path: NodePath = ^"Beacon"
 @export var projectiles_path: NodePath = ^"Projectiles"
+@export var canisters_path: NodePath = ^"Canisters"
 
 @export_group("Match")
 ## Length of one Vs-AI match in seconds. Web game: 120.
@@ -158,6 +161,7 @@ var sfx: Sfx
 var ui: GameUI
 var player_state: RiderState
 var rival_state: RiderState
+var canisters: CanisterField
 
 var _beacon: Node3D
 var _projectiles_root: Node3D
@@ -176,6 +180,7 @@ var _impacts: Array[ImpactFx] = []
 var _player_actions: Array[String] = []
 var _hud_timer: float = 0.0
 var _toast_cooldown: float = 0.0
+var _boost_toast_cooldown: float = 0.0
 var _fx_time: float = 0.0
 var _finished: bool = false
 var _debug_ai_paused: bool = false
@@ -269,6 +274,7 @@ func _resolve_nodes() -> void:
 	ai = get_node_or_null(ai_path) as AiDriver
 	_beacon = get_node_or_null(beacon_path) as Node3D
 	_projectiles_root = get_node_or_null(projectiles_path) as Node3D
+	canisters = get_node_or_null(canisters_path) as CanisterField
 
 	if player == null:
 		player = _spawn_fallback_scooter(MapData.PLAYER_SPAWN_POS, true)
@@ -302,6 +308,10 @@ func _resolve_nodes() -> void:
 		_projectiles_root = Node3D.new()
 		_projectiles_root.name = "Projectiles"
 		add_child(_projectiles_root)
+	if canisters == null:
+		canisters = CanisterField.new()
+		canisters.name = "Canisters"
+		add_child(canisters)
 
 
 func _spawn_fallback_scooter(spawn_pos: Vector3, is_player: bool) -> Scooter:
@@ -322,6 +332,7 @@ func _setup_scooters() -> void:
 	player.set_physics_process(false)
 	player.steamer_count = max_steamers
 	player.reset_to_spawn()
+	player.clear_boost()
 
 	rival.is_player_controlled = false
 	rival.spawn_position = MapData.RIVAL_SPAWN_POS
@@ -330,6 +341,7 @@ func _setup_scooters() -> void:
 	rival.set_physics_process(false)
 	rival.steamer_count = max_steamers
 	rival.reset_to_spawn()
+	rival.clear_boost()
 
 	player_state = _make_rider(PLAYER_ID, true, player)
 	rival_state = _make_rider(RIVAL_ID, false, rival)
@@ -337,6 +349,8 @@ func _setup_scooters() -> void:
 	rival.crashed.connect(_on_scooter_crashed.bind(rival_state))
 	player.drift_boosted.connect(_on_scooter_drift_boosted.bind(player_state))
 	rival.drift_boosted.connect(_on_scooter_drift_boosted.bind(rival_state))
+	player.boosted.connect(_on_scooter_boosted.bind(player_state))
+	rival.boosted.connect(_on_scooter_boosted.bind(rival_state))
 
 
 func _make_rider(id: int, is_player: bool, scooter: Scooter) -> RiderState:
@@ -371,6 +385,7 @@ func _setup_ui() -> void:
 	ui.shake_toggled.connect(_on_ui_shake_toggled)
 	ui.tutorial_requested.connect(_on_ui_tutorial_requested)
 	ui.tutorial_skip_pressed.connect(_on_ui_tutorial_skip_pressed)
+	ui.boost_held_changed.connect(_on_ui_boost_held_changed)
 	ui.set_settings(sound_enabled, difficulty, shake_enabled)
 	if camera != null:
 		camera.set_shake_enabled(shake_enabled)
@@ -491,14 +506,20 @@ func _enter_menu() -> void:
 	_comeback_prev_trailing_rival = false
 	if ai != null:
 		ai.clear_actions()
+	if canisters != null:
+		canisters.reset_all()
 	if player != null:
 		player.set_racing(false)
 		player.reset_to_spawn()
+		player.clear_boost()
 		player.steamer_count = max_steamers
 	if rival != null:
 		rival.set_racing(false)
 		rival.reset_to_spawn()
+		rival.clear_boost()
 		rival.steamer_count = max_steamers
+	if ui != null:
+		ui.clear_touch_boost()
 	if _beacon != null:
 		_beacon.visible = false
 	if camera != null:
@@ -530,8 +551,11 @@ func start_match(difficulty_override: Variant = null, force_tutorial: bool = fal
 	slow_mo_timer = 0.0
 	_hud_timer = 0.0
 	_toast_cooldown = 0.0
+	_boost_toast_cooldown = 0.0
 	_player_actions.clear()
 	_debug_ai_paused = false
+	if canisters != null:
+		canisters.reset_all()
 	_reset_rider(player_state, true)
 	_reset_rider(rival_state, true)
 	rival.speed_scale = ai.speed_scale
@@ -562,6 +586,7 @@ func start_match(difficulty_override: Variant = null, force_tutorial: bool = fal
 func _reset_rider(rs: RiderState, reset_cargo: bool) -> void:
 	var sc := rs.scooter
 	sc.reset_to_spawn()
+	sc.clear_boost()
 	if reset_cargo:
 		sc.steamer_count = max_steamers
 	sc.set_racing(true)
@@ -579,6 +604,8 @@ func _reset_rider(rs: RiderState, reset_cargo: bool) -> void:
 		"throws": 0,
 		"momo_hits": 0,
 		"steamers_lost": 0,
+		"canisters": 0,
+		"boosts": 0,
 	}
 
 
@@ -588,6 +615,12 @@ func pause_match() -> void:
 	state = State.PAUSED
 	_player_actions.clear()
 	ai.clear_actions()
+	if player != null:
+		player.set_touch_boost(false)
+		player.boost_input = false
+		player.boost_active = false
+	if ui != null:
+		ui.clear_touch_boost()
 	sfx.set_engine_active(false)
 	ui.show_pause()
 	paused.emit()
@@ -696,6 +729,11 @@ func _on_ui_pause_pressed() -> void:
 	pause_match()
 
 
+func _on_ui_boost_held_changed(held: bool) -> void:
+	if player != null and state == State.PLAYING:
+		player.set_touch_boost(held)
+
+
 # ---------------------------------------------------------------------------
 # Input
 # ---------------------------------------------------------------------------
@@ -753,6 +791,7 @@ func _physics_process(delta: float) -> void:
 func _tick_match(delta: float) -> void:
 	elapsed += delta
 	_toast_cooldown = maxf(_toast_cooldown - delta, 0.0)
+	_boost_toast_cooldown = maxf(_boost_toast_cooldown - delta, 0.0)
 
 	if hit_stop_timer > 0.0:
 		hit_stop_timer = maxf(hit_stop_timer - delta, 0.0)
@@ -773,6 +812,7 @@ func _tick_match(delta: float) -> void:
 		rival.throttle_input = 0.0
 		rival.steer_input = 0.0
 		rival.handbrake_input = true
+		rival.boost_input = false
 
 	# Consume edge-triggered actions before the scooters move.
 	var player_actions := _player_actions.duplicate()
@@ -786,6 +826,7 @@ func _tick_match(delta: float) -> void:
 	player.simulate(sim_dt)
 	rival.simulate(sim_dt)
 
+	_update_canisters(sim_dt)
 	_update_projectiles(sim_dt)
 	_update_restock(player_state, sim_dt)
 	_update_restock(rival_state, sim_dt)
@@ -814,6 +855,8 @@ func _ai_context() -> Dictionary:
 		"kick_ready": float(rival_state.cooldowns["kick"]) <= 0.0,
 		"throw_ready": float(rival_state.cooldowns["throw"]) <= 0.0,
 		"horn_ready": float(rival_state.cooldowns["horn"]) <= 0.0,
+		"boost_meter": rival.boost_meter,
+		"canisters": canisters.active_spots() if canisters != null else [],
 	}
 
 
@@ -1044,6 +1087,64 @@ func _on_scooter_drift_boosted(rider: RiderState) -> void:
 		sfx.play("drift_boost", 0.86, FeelConfig.DRIFT_BOOST_VOLUME_DB - 5.0)
 
 
+func _on_scooter_boosted(rider: RiderState) -> void:
+	if state != State.PLAYING:
+		return
+	if rider != null:
+		rider.stats["boosts"] = int(rider.stats.get("boosts", 0)) + 1
+	if sfx != null:
+		if rider != null and rider.is_player:
+			sfx.play("boost", 1.0, FeelConfig.BOOST_SOUND_VOLUME_DB)
+		else:
+			sfx.play("boost", 0.86, FeelConfig.BOOST_SOUND_VOLUME_DB - 6.0)
+	if rider != null and rider.is_player and _boost_toast_cooldown <= 0.0:
+		_toast(meme_text("boost"))
+		_boost_toast_cooldown = 7.0
+	_emit_hud()
+
+
+# ---------------------------------------------------------------------------
+# Gas canisters / boost meter pickups
+# ---------------------------------------------------------------------------
+
+func _update_canisters(dt: float) -> void:
+	if canisters != null:
+		canisters.step(dt)
+	_try_pickup_canister(player_state)
+	_try_pickup_canister(rival_state)
+
+
+func _try_pickup_canister(rider: RiderState) -> void:
+	if rider == null or rider.scooter == null or canisters == null:
+		return
+	var sc := rider.scooter
+	if sc.boost_meter >= FeelConfig.BOOST_MAX - 0.01:
+		return
+	var picked := canisters.collect_at(sc.global_position, sc.boost_meter)
+	if picked.is_empty():
+		return
+	var added := sc.add_boost(FeelConfig.CANISTER_REFILL)
+	if added <= 0.0:
+		return
+	rider.stats["canisters"] = int(rider.stats.get("canisters", 0)) + 1
+	var pos: Vector3 = picked["pos"]
+	_spawn_impact(Vector3(pos.x, pos.y + 0.9, pos.z), FeelConfig.CANISTER_RING_COLOR)
+	if rider.is_player:
+		if sfx != null:
+			sfx.play("canister", 1.0, FeelConfig.CANISTER_SOUND_VOLUME_DB)
+		if ui != null:
+			ui.spawn_float_text(
+				ui_text("hud.floatBoost", {"n": int(round(added))}),
+				"player",
+				"red"
+			)
+		_toast(meme_text("canister"))
+	else:
+		if sfx != null:
+			sfx.play("canister", 0.9, FeelConfig.CANISTER_SOUND_VOLUME_DB - 7.0)
+	_emit_hud()
+
+
 func _on_scooter_crashed(intensity: float, rider: RiderState) -> void:
 	if state != State.PLAYING:
 		return
@@ -1247,6 +1348,8 @@ func _finish() -> void:
 	_tutorial_active = false
 	player.set_racing(false)
 	rival.set_racing(false)
+	if ui != null:
+		ui.clear_touch_boost()
 	_cleanup_projectiles()
 	if _beacon != null:
 		_beacon.visible = false
@@ -1428,6 +1531,14 @@ func build_hud_state() -> Dictionary:
 		"player_yaw": player.rotation.y,
 		"rival_pos": rpos,
 		"rival_yaw": rival.rotation.y,
+		"boost_meter": player.boost_meter,
+		"boost_max": FeelConfig.BOOST_MAX,
+		"boost_active": player.is_boosting(),
+		"rival_boost_meter": rival.boost_meter,
+		"rival_boost_active": rival.is_boosting(),
+		"map_half_x": MapData.DRIVE_HALF_X,
+		"map_half_z": MapData.DRIVE_HALF_Z,
+		"canisters": canisters.hud_snapshots() if canisters != null else [],
 		"prompt": prompt,
 		"tutorial_active": _tutorial_active,
 		"tutorial_step": str(FeelConfig.TUTORIAL_STEP_IDS[_tutorial_step]) if _tutorial_active and _tutorial_step < FeelConfig.TUTORIAL_STEP_IDS.size() else "",

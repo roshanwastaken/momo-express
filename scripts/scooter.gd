@@ -8,6 +8,8 @@ signal respawned
 signal crashed(intensity: float)
 ## Emitted when a long drift ends and its mini-boost kicks in.
 signal drift_boosted
+## Emitted when the nitro boost meter starts firing.
+signal boosted
 
 @export_group("Spawn")
 ## Where the scooter starts and returns on R. The origin is at ground contact.
@@ -103,6 +105,17 @@ var steamer_count := 0:
 		if _visual != null:
 			_visual.set_steamer_count(steamer_count)
 
+## Nitro boost meter (0..FeelConfig.BOOST_MAX). Canisters refill it; holding
+## the boost input drains it and raises the top speed. The drift mini-boost
+## stays separate (its own timer) and stacks with this boost.
+var boost_meter := 0.0
+## True while the boost input is spending the meter.
+var boost_active := false
+## Raw boost input: player reads Shift / boost action or the touch button;
+## the AI driver sets this directly like its other driving inputs.
+var boost_input := false
+## Set by the HUD touch button (held down) for touch-screen boosting.
+var touch_boost := false
 ## Extra sideways/backward push from combat hits; decays over time.
 var knock_velocity := Vector3.ZERO
 ## True while a match is running. Menus/pause/result set this false to freeze the scooter.
@@ -170,6 +183,9 @@ func set_racing(active: bool) -> void:
 		knock_velocity = Vector3.ZERO
 		speed = 0.0
 		ground_speed = 0.0
+		touch_boost = false
+		boost_input = false
+		boost_active = false
 		_cancel_drift()
 
 
@@ -183,6 +199,8 @@ func reset_to_spawn() -> void:
 	throttle_input = 0.0
 	steer_input = 0.0
 	handbrake_input = false
+	boost_active = false
+	boost_input = false
 	_cancel_drift()
 	reset_physics_interpolation()
 	respawned.emit()
@@ -199,8 +217,40 @@ func teleport_to(pos: Vector2, yaw_rad: float) -> void:
 	throttle_input = 0.0
 	steer_input = 0.0
 	handbrake_input = false
+	boost_input = false
+	boost_active = false
 	_cancel_drift()
 	reset_physics_interpolation()
+
+
+## Add (or drain) nitro meter and return how much actually changed.
+func add_boost(amount: float) -> float:
+	var before := boost_meter
+	boost_meter = clampf(boost_meter + amount, 0.0, FeelConfig.BOOST_MAX)
+	return boost_meter - before
+
+
+## Empty the meter and stop any active boost (new match / menu).
+func clear_boost() -> void:
+	boost_meter = 0.0
+	boost_active = false
+	boost_input = false
+	touch_boost = false
+
+
+## HUD touch boost button hold state.
+func set_touch_boost(held: bool) -> void:
+	touch_boost = held
+
+
+## True while the nitro boost meter is firing.
+func is_boosting() -> bool:
+	return boost_active
+
+
+## 0..1 meter fill for the HUD and tests.
+func boost_ratio() -> float:
+	return clampf(boost_meter / maxf(FeelConfig.BOOST_MAX, 0.01), 0.0, 1.0)
 
 
 ## Combat hit knockback: push the scooter along (nx, nz) at knock_speed m/s.
@@ -264,10 +314,30 @@ func _read_input() -> void:
 	# A / Left = left, D / Right = right. Positive steer_input means right.
 	steer_input = Input.get_axis("steer_left", "steer_right")
 	handbrake_input = Input.is_action_pressed("handbrake")
+	boost_input = Input.is_action_pressed("boost") or touch_boost
 
 
 func _update_boost(delta: float) -> void:
 	drift_boost_timer = maxf(drift_boost_timer - delta, 0.0)
+	var can_boost := (
+		boost_input
+		and boost_meter > 0.0
+		and speed >= FeelConfig.BOOST_MIN_SPEED
+		and not handbrake_input
+	)
+	if can_boost:
+		if not boost_active:
+			boost_active = true
+			var cap := max_speed * speed_scale + FeelConfig.BOOST_EXTRA_SPEED
+			if drift_boost_timer > 0.0:
+				cap += FeelConfig.DRIFT_BOOST_EXTRA_SPEED
+			speed = minf(speed + FeelConfig.BOOST_IMPULSE, cap)
+			boosted.emit()
+		boost_meter = maxf(boost_meter - FeelConfig.BOOST_DRAIN_PER_SECOND * delta, 0.0)
+		if boost_meter <= 0.0:
+			boost_active = false
+	else:
+		boost_active = false
 
 
 ## Space + steer at speed enters a drift; the existing handbrake still stops
@@ -317,6 +387,8 @@ func _update_speed(delta: float) -> void:
 	var top_speed := max_speed * speed_scale
 	if drift_boost_timer > 0.0:
 		top_speed += FeelConfig.DRIFT_BOOST_EXTRA_SPEED
+	if boost_active:
+		top_speed += FeelConfig.BOOST_EXTRA_SPEED
 
 	if drifting:
 		# Keep momentum through the slide; holding throttle holds more speed.
@@ -338,6 +410,8 @@ func _update_speed(delta: float) -> void:
 		else:
 			var ratio := clampf(speed / maxf(top_speed, 0.01), 0.0, 1.0)
 			var accel_scale := lerpf(1.0, top_speed_acceleration_scale, ratio * ratio)
+			if boost_active:
+				accel_scale *= FeelConfig.BOOST_ACCEL_MULT
 			speed = move_toward(speed, top_speed, acceleration * accel_scale * throttle_input * delta)
 	elif throttle_input < -0.01:
 		if speed > 0.0:

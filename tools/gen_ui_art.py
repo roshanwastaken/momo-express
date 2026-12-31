@@ -381,6 +381,9 @@ def build_slips():
     make_slip("paper_hud_chip.png", 150, 38, 27,
               {"top": "rough", "right": "torn", "bottom": "rough", "left": "torn"},
               shadow=(2.5, 3, 40), grain=0.7)
+    make_slip("paper_hud_map.png", 172, 152, 31,
+              {"top": "cut", "right": "rough", "bottom": "torn", "left": "cut"},
+              chamfer=14, shadow=(3.5, 4, 42), folds=1, grain=0.85)
     make_slip("paper_hud_pause.png", 86, 36, 30,
               {"top": "cut", "right": "torn", "bottom": "rough", "left": "torn"},
               shadow=(2.5, 3, 42), grain=0.7)

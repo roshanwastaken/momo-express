@@ -52,6 +52,27 @@ const DRIFT_SOUND_PITCH_MIN := 0.85
 const DRIFT_SOUND_PITCH_MAX := 1.18
 const DRIFT_BOOST_VOLUME_DB := -4.0
 
+# --- Nitro canisters & boost meter ------------------------------------------
+## Gas canisters on the map refill this meter; holding Shift spends it.
+## The drift mini-boost stays separate and stacks on top of a nitro boost.
+const BOOST_MAX := 100.0
+const BOOST_DRAIN_PER_SECOND := 32.0
+const BOOST_EXTRA_SPEED := 4.2
+const BOOST_ACCEL_MULT := 1.4
+const BOOST_IMPULSE := 1.6
+const BOOST_MIN_SPEED := 1.2
+## Meter refilled by one canister (3 canisters fill an empty meter).
+const CANISTER_REFILL := 45.0
+const CANISTER_RADIUS := 1.45
+const CANISTER_Y_TOLERANCE := 1.6
+const CANISTER_RESPAWN_SECONDS := 18.0
+const CANISTER_BODY_COLOR := Color("#d8432e")
+const CANISTER_BAND_COLOR := Color("#f4ead4")
+const CANISTER_CAP_COLOR := Color("#ffcf3f")
+const CANISTER_RING_COLOR := Color("#ffb000")
+const BOOST_SOUND_VOLUME_DB := -3.0
+const CANISTER_SOUND_VOLUME_DB := -4.0
+
 # --- Hit feedback -----------------------------------------------------------
 const HIT_STOP_BIG_SCALE := 1.15
 const HIT_STOP_SMALL_SCALE := 0.85

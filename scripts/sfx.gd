@@ -158,6 +158,8 @@ func _build_streams() -> void:
 	_streams["go"] = _make_wav(_arpeggio_samples([783.99, 1046.5, 1318.5], 0.09, 0.55))
 	_streams["result"] = _make_wav(_arpeggio_samples([523.25, 659.25, 783.99, 1046.5, 1318.5], 0.12, 0.55))
 	_streams["ui"] = _make_wav(_arpeggio_samples([880.0], 0.045, 0.32))
+	_streams["boost"] = _make_wav(_arpeggio_samples([220.0, 329.63, 440.0, 659.25], 0.055, 0.42))
+	_streams["canister"] = _make_wav(_arpeggio_samples([880.0, 1174.66, 1567.98], 0.055, 0.44))
 
 
 func _load_external_streams() -> void:

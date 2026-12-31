@@ -210,7 +210,10 @@
     "hud.tipWarning": "Stack hil raha hai!",
     "hud.comeback": "Comeback +{points}",
     "hud.vipOrder": "VIP order · +{points}",
-    "banner.vipOrder": "VIP ORDER! +{points} bonus"
+    "banner.vipOrder": "VIP ORDER! +{points} bonus",
+    "hud.boost": "Boost",
+    "hud.map": "Naksha",
+    "hud.floatBoost": "+{n} boost"
   },
   "memes": {
     "menu": [
@@ -264,6 +267,16 @@
       "Taza steamers load ho gaye.",
       "Tray full, chalte hain.",
       "Restock ho gaya, aage badho."
+    ],
+    "canister": [
+      "Gas canister mila — ab makkhan udao!",
+      "Naya canister, naya nakhra.",
+      "Taza gas, poori raftaar!"
+    ],
+    "boost": [
+      "Nitro khol diya — raste deo!",
+      "Boost full, horn ready!",
+      "Gas pe gas — Momo Express chhutti hai!"
     ],
     "win": "MOMO EXPRESS ka raja!",
     "lose": "Dusre ne momo bech liye.",
