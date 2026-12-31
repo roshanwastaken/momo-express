@@ -4,10 +4,11 @@ _Last updated: 2026-12-31._
 
 ## Current state
 
-Branch `main` is synced with `origin/main` at `d0b2549` (plus any later docs-only
+Branch `main` is synced with `origin/main` at `f7d0697` (plus any later docs-only
 commits). The hand-drawn "momo shop order counter" UI (`288adf3`, `1c3e820`, `de40519`),
-the earlier player-experience pass (`69b6b55`), Task 1 Drift (`f833f56`) and Task 2
-Camera (`d0b2549`) are **complete and pushed**; Task 2 awaits the user's hand-test.
+the earlier player-experience pass (`69b6b55`), Task 1 Drift (`f833f56`), Task 2
+Camera (`d0b2549`) and Task 3 Nitro (`f7d0697`) are **complete and pushed**; Tasks 2
+and 3 await the user's hand-test. Do not start Task 4 until the user confirms.
 
 - **Menu / HUD / Pause / Result / Settings**: all custom drawn with `assets/ui/*.png` +
   `CounterStyle` (`scripts/ui_style.gd`): ink black, paper cream, one red, one blue,
@@ -95,32 +96,61 @@ Working rules for this pass:
 - User has been asked to hand-test Task 2 before Task 3 begins. Do not start Task 3
   until they say continue.
 
-**Task 3 — Nitro canisters / boost meter: NEXT (not started).**
-- Requirements: gas-canister pickups placed around the map (not boost pads) refill a
-  boost meter; `Shift` spends it for boost. Canisters respawn. The task says they show
-  on the minimap and risky gullies have more. AI riders can collect and use boost too.
-  Add touch and gamepad inputs.
-- Current state: no boost meter, canisters, or minimap exist yet. The only boost is
-  Task 1's drift mini-boost in `scooter.gd`; decide how it coexists with the meter.
-  HUD currently has only the delivery-slip compass arrow (navigation/minimap was
-  deferred earlier) — confirm with the user whether Task 3 should add a small map /
-  minimap in counter style or a simpler canister indicator, since the handoff says
-  "show on the minimap".
-- Inputs are in `project.godot` (`accelerate`, `brake_reverse`, `steer_left/right`,
-  `handbrake`, `reset_scooter`, `kick_left/right`, `throw_momo`, `horn`, etc.) and all
-  must keep `"device": -1` (editor/MCP quirk). Add keyboard/gamepad/touch bindings and
-  UI touch controls in counter style without breaking `test_ui_controls.gd`. AI logic
-  lives in `scripts/ai_driver.gd` (`_apply_inputs` sets `handbrake_input = _brake`);
-  pickup/boost state should live on `Scooter` or a new small module owned by `Game`.
-  Keep HUD state keys + `GameUI` signals in the UI contracts below stable and add new
-  ones additively; new strings in `data/hinglish.json`.
+**Task 3 — Nitro canisters / boost meter: DONE, pushed (`f7d0697`), awaiting hand-test.**
+- `scripts/canister_field.gd` (`CanisterField`, `class_name`) is created by `Game`
+  as child node `Canisters` (not in `main.tscn`). It draws procedural red/cream/yellow
+  gas canisters (`Canister_<id>`) with a pulsing ground ring and faint beam; pure
+  proximity pickup (radius 1.45 m, y tolerance 1.6 m), refuses when the meter is full,
+  hides the canister, respawns after 18 s. API: `collect_at(world_pos, boost_meter)`,
+  `step(dt)`, `reset_all()`, `hud_snapshots()`, `active_spots()`, `total_count()`,
+  `count_active(risky_only)`, `is_spot_active(id)`, `spot_pos(id)`, `respawn_left(id)`.
+  Spots live in `MapData.CANISTER_SPOTS`: 14 total, 10 risky (gullies + `shortcut_gully`
+  + `flyover_ramp`), 4 main-road (`road_north/west/east/south`). All reset on
+  menu/start/restart.
+- `Scooter` gained the meter: `boost_meter` (0..100), `boost_active`, `boost_input`,
+  `touch_boost`, signal `boosted`; `add_boost()`, `clear_boost()`, `set_touch_boost()`,
+  `is_boosting()`, `boost_ratio()`. Holding boost drains 32/s while moving
+  (speed >= 1.2) and not handbraking. Drift mini-boost stays separate
+  (`drift_boost_timer`, from Task 1) and stacks with nitro. Tunables/colours in
+  `scripts/feel_config.gd` (`BOOST_*`, `CANISTER_*`, `CANISTER_*_COLOR`); AI tunables
+  exported on `AiDriver` (`canister_detour_radius`, `canister_seek_meter`,
+  `canister_detour_extra` 9.0, `boost_start_meter`, `boost_stop_meter`,
+  `boost_min_speed`, `boost_max_heading_error`, etc.).
+- Inputs: new `boost` action (`Shift` physical, gamepad RB button 10 + RT axis 5);
+  all 12 gameplay actions now have gamepad bindings, every event keeps
+  `"device": -1` (checked in tests). Touch: round `Boost` button bottom-right on
+  `CounterHUD`, holds via `boost_held_changed(held)` on `GameUI`, released by drag-off,
+  mouse exit, focus/visibility loss, pause, menu and `clear_touch_boost()`; touch taps
+  never stick.
+- HUD: `Naksha` minimap slip (`assets/ui/paper_hud_map.png`, added in
+  `tools/gen_ui_art.py` -> 36 PNGs total) with roads, dashed risky shortcuts, delivery
+  marker, canister dots (risky red ringed, main amber, hollow while respawning) and
+  red/blue rider arrows; boost chip with refill ticks; float `+N boost` text and
+  `memes.canister` / `memes.boost` toasts (boost toast has 7 s cooldown). New Hinglish
+  strings: `hud.boost`, `hud.map`, `hud.floatBoost`, `memes.canister`, `memes.boost`.
+  New additive HUD state keys: `boost_meter`, `boost_max`, `boost_active`,
+  `rival_boost_meter`, `rival_boost_active`, `map_half_x`, `map_half_z`, `canisters`
+  (list of `{id, pos (Vector2), active, risky}`). Existing keys kept.
+- AI: `AiDriver` picks only canisters reachable on the graph within its detour budget
+  when its meter is low, and boosts on straights (guarded near upcoming corners).
+  `MapData.EXTRA_EDGES` now splits the gully and ramp shortcuts at mid nodes
+  (`n:3,4`–`n:3,5`–`n:3,6`, `n:1,0`–`n:1,1`–`n:1,2`) so those canisters sit on the
+  graph; sharp-turn waypoint reach is tightened so hard AI stops wedging.
+- Tests: `tests/test_match_rules.gd` 216/216 PASS (65 new); `test_ui_controls.gd`
+  108/108 PASS (22 new); `test_full_match.gd` easy/normal/hard failures=0 (repeated);
+  `test_smoke_match.gd` passes. Windowed frames verified the canisters, minimap,
+  boost chip/button and toasts.
 
-**Task 4 — Drift / boost / grab animations and FX (not started).**
+**Task 4 — Drift / boost / grab animations and FX: NEXT (not started).**
 - Requirements: rider leans and counter-steers in drifts, foot out, boost crouch,
-  canister grab animation, exhaust flame, FOV kick.
-- Hooks already available from Task 1: `Scooter.drifting`, `drift_angle`,
-  `drift_slip`, `drift_intensity()`, `drift_boosted` signal, `drift_boost_timer`;
-  signals are connected in `Game` (`_on_scooter_drift_boosted` plays the boost sound).
+  canister grab animation, exhaust flame, FOV kick. Deferred from Tasks 1 and 3 until
+  now; only start after the user confirms Task 3 (and Task 2) in hand-test.
+- Hooks already available: `Scooter.drifting`, `drift_angle`, `drift_slip`,
+  `drift_intensity()`, `drift_boosted` signal, `drift_boost_timer` (Task 1);
+  `Scooter.is_boosting()`, `boost_active`, `boost_meter`, `boost_ratio()`, `boosted`
+  signal, `touch_boost` (Task 3); canister pickup happens in `Game._try_pickup_canister`
+  via `CanisterField.collect_at` (hook a one-shot grab animation there); signals are
+  connected in `Game` (`_on_scooter_drift_boosted` / boosted toast + sound).
 - `scripts/vehicle_visual.gd` already handles wheel spin, rider lean, kick leg, tip
   lean, bob, scarf and steamer steam puffs in `update_visual(delta)`; extend it rather
   than replacing. `FollowCamera._update_fov` currently only reacts to speed; add boost
@@ -149,28 +179,36 @@ Working rules for this pass:
 - Signals: `play_pressed`, `difficulty_selected(difficulty)`, `resume_pressed`,
   `restart_pressed`, `menu_pressed`, `play_again_pressed`, `pause_pressed`,
   `sound_toggled(enabled)`, `shake_toggled(enabled)`, `tutorial_requested`,
-  `tutorial_skip_pressed`, `settings_closed`.
+  `tutorial_skip_pressed`, `settings_closed`, `boost_held_changed(held)` (Task 3).
 - Methods: `show_menu(meta)`, `show_hud()`, `show_pause()`, `show_result(result)`,
   `show_settings(meta)`, `hide_settings()`, `is_settings_open()`, `update_hud(state)`,
   `show_toast(text)`, `show_banner(text)`, `spawn_float_text(text, anchor, color)`,
   `set_difficulty(diff)`, `set_settings(sound_enabled, difficulty, shake_enabled=true)`,
-  `set_shake_enabled(enabled)`, `get_settings()`.
+  `set_shake_enabled(enabled)`, `get_settings()`, `clear_touch_boost()` (Task 3).
 - `_screen` is one of `menu`, `hud`, `pause`, `result`; settings is an overlay on top
   and clears `input_enabled` on the screen underneath.
+- `CounterHUD` (inner class) location helpers used by tests: `_boost_button_pos()`,
+  `_boost_hit(pos)`, `_pause_pos()`; button flags `_pressed_boost`; toast text
+  `_toast_text`; float text pool `_float_texts`.
 
 `scripts/sfx.gd`: `enabled`, `set_enabled(value)`, `is_enabled()` master switch;
 `set_drift(active, intensity)`, `is_drift_active()`; external streams are loaded in
-`_load_external_streams()`; `set_engine_active(false)` stops engine + drift loop.
+`_load_external_streams()`; `set_engine_active(false)` stops engine + drift loop;
+synthesized `boost` and `canister` streams exist in `_streams`.
 `scripts/game.gd`: `sound_enabled` / `shake_enabled` exports + `_on_ui_sound_toggled` /
 `_on_ui_shake_toggled`, difficulty via `_on_ui_difficulty_selected`, tutorial replay
 `start_match(null, true)`, tutorial skip on `X`, HUD state keys `tip_warning`,
 `tutorial_active`, `tutorial_step`, `tutorial_skip`, `vip_active`, `vip_bonus`,
-`comeback_player`, `comeback_rival`, `comeback_text`; `_unhandled_input` ignores
-gameplay keys while settings is open.
+`comeback_player`, `comeback_rival`, `comeback_text`, plus Task 3's `boost_meter`,
+`boost_max`, `boost_active`, `rival_boost_meter`, `rival_boost_active`, `map_half_x`,
+`map_half_z`, `canisters`; `_unhandled_input` ignores gameplay keys while settings is
+open. Owns `canisters` (`CanisterField` node `Canisters`); test helpers
+`debug_place_rider(is_player, pos, yaw)`, `debug_force_delivery(index)`,
+`debug_set_ai_paused(bool)`; memes loaded in `_memes`.
 `scripts/ui_style.gd`: palette, fonts, cached textures, `fit_size`, `wrap_lines`,
 `draw_text_left`, `draw_text_centered`, `wobble_line`, `draw_stamp_frame`, `key_code`,
 `draw_bar`.
-`tools/gen_ui_art.py`: regenerates all 35 `assets/ui/*.png` (Python 3 + Pillow). After
+`tools/gen_ui_art.py`: regenerates all 36 `assets/ui/*.png` (Python 3 + Pillow). After
 regenerating run `godot --headless --path . --import`. Do not reintroduce raw
 `ImageDraw` alpha-replace: use the `AlphaDraw` wrapper.
 
@@ -190,7 +228,8 @@ regenerating run `godot --headless --path . --import`. Do not reintroduce raw
 - Commit style: Conventional Commits, imperative, under 72 chars, no emojis. Run tests
   before committing. Push to `origin main` after each completed task in this pass.
 - `main.tscn`: `Main` (Game) → `World`, `Player`, `Rival`, `Camera`, `Sfx`, `AI`,
-  `Beacon`, `Projectiles`, `UI`.
+  `Beacon`, `Projectiles`, `UI`; `Game` also creates `Canisters` (`CanisterField`)
+  dynamically.
 - Deferred/unused files kept on disk (do not delete): `scripts/lang.gd`,
   `data/neplish.json`, `scripts/palette.gd` (still used by 3D builders), Baloo fonts.
 - `gitignore` excludes `.godot/`, `private/`, `*.local`, logs. If Godot creates stray
@@ -212,8 +251,8 @@ godot --headless --path . --fixed-fps 60 --script tests/test_ui_controls.gd
   from PASS/FAIL lines.
 - `tests/test_ui_controls.gd` sets `root.size = Vector2i(1152, 648)` first because the
   headless window defaults to 64x64.
-- Current expectations: `test_match_rules.gd` 129/129 PASS, `test_ui_controls.gd`
-  86/86 PASS, `test_full_match.gd` three 120 s matches failures=0, `test_smoke_match`
+- Current expectations: `test_match_rules.gd` 216/216 PASS, `test_ui_controls.gd`
+  108/108 PASS, `test_full_match.gd` three 120 s matches failures=0, `test_smoke_match`
   passes.
 - Windowed capture check (uses the real X display/GPU, fast): run a small
   `--script` driver that boots `main.tscn`, drives the scenario with

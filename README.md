@@ -14,6 +14,7 @@ This is the **Godot 4.8 rebuild** (GDScript, Jolt physics, Compatibility rendere
 - **Carry up to 5 momo steamers.** They are visible on the back of your scooter and fall off when you crash hard, get kicked, or get hit by a thrown steamer.
 - **Deliver:** slow down inside the highlighted delivery ring to hand over your steamers (3 points per steamer). The target rotates between four landmarks, and moves after a handover or every 30 seconds.
 - **Restock:** pull into the Momo Mahal forecourt and stop to reload your steamers.
+- **Nitro boost:** ride through gas canisters to fill the boost meter (45 per canister, max 100), then hold `Shift` to spend it for extra speed. Canisters respawn after 18 s and show on the HUD `Naksha` minimap; risky lanes (gullies, the brick shortcut and the flyover ramp) carry more canisters than the main roads. A long drift's mini-boost is separate and stacks with nitro.
 - **Brawl:** kick left or right, throw a whole steamer in an arc, or honk the horn. Kicks make the rival drop steamers; a thrown steamer knocks steamers loose if it hits. Losing steamers shows a short tip warning (leaning stack, creak, red screen edge) before the stack drops.
 - **Comeback & VIP order:** a rider who falls behind earns +2 bonus points on their next delivery. In the final 30 seconds the delivery beacon turns gold as a VIP order worth +5 bonus points.
 - **Play Vs AI** on Aasan (easy), Normal or Mushkil (hard) difficulty. The AI makes occasional fair-play mistakes and only rescues itself from a stuck spot when off camera. You win by having the higher score when the clock hits zero.
@@ -26,9 +27,9 @@ Current rules use a 120-second match clock, 5 steamers and 3 points per delivery
 
 Playable work-in-progress vertical slice:
 
-- **Done:** golden-hour map "Momo Chowk" (modular landmarks, temple, stupas, bazaar, Momo Mahal, ramps, street dressing); procedural scooter, rider and steamer stack; follow camera with wall avoidance and impact shake; procedural sound effects; full Vs-AI match loop with waypoint AI, combat, restock/delivery rotation, scoring, timer, pause and results; hand-drawn "momo shop order counter" UI for the menu, HUD, pause, result receipt and settings (sound, screen shake, rival difficulty, replay tutorial); player-feel pass with hit feedback (wobble, dust, flying momos, hit-stop, floating text), tip warnings, first-delivery tutorial, comeback/VIP bonuses, fair AI mistakes and guarded stuck rescue, and a 6-row receipt with dropped momos.
+- **Done:** golden-hour map "Momo Chowk" (modular landmarks, temple, stupas, bazaar, Momo Mahal, ramps, street dressing); procedural scooter, rider and steamer stack; follow camera with wall avoidance, impact shake, collision pull-in and building fade; procedural sound effects; full Vs-AI match loop with waypoint AI, combat, restock/delivery rotation, scoring, timer, pause and results; hand-drawn "momo shop order counter" UI for the menu, HUD, pause, result receipt and settings (sound, screen shake, rival difficulty, replay tutorial); player-feel pass with hit feedback (wobble, dust, flying momos, hit-stop, floating text), tip warnings, first-delivery tutorial, comeback/VIP bonuses, fair AI mistakes and guarded stuck rescue, and a 6-row receipt with dropped momos; drift with tyre smoke, skid marks and a mini-boost; nitro canisters, boost meter, `Naksha` minimap, AI canister detours/boost, and gamepad + touch boost controls.
 - **In progress:** camera angles, gameplay feel and visual effects pass (speed/lens feedback, stronger sense of motion). First-person POV is under consideration as an optional camera mode, not a replacement for the chase camera.
-- **Planned:** navigation aids (route arrow/minimap), map landmarks, load-shedding district event, full-hand playtest and tuning, touch/gamepad support, multiplayer, web and mobile builds, custom characters and story mode.
+- **Planned:** animation/FX polish for drift and boost (rider lean/counter-steer, boost crouch, canister grab, exhaust flame, FOV kick), adaptive AI from saved match data, more touch controls/remapping, map landmarks, load-shedding district event, full-hand playtest and tuning, multiplayer, web and mobile builds, custom characters and story mode.
 
 ## Controls
 
@@ -38,6 +39,7 @@ Playable work-in-progress vertical slice:
 | Brake / reverse | `S` / `Down` |
 | Steer | `A` `D` / `Left` `Right` |
 | Handbrake / drift | Hold `Space` + steer at speed to drift (long drifts give a mini-boost on exit); `Space` alone brakes |
+| Nitro boost | Hold `Shift` while moving (spends the boost meter filled by canisters) |
 | Reset scooter | `R` |
 | Kick left | `Q` |
 | Kick right | `E` |
@@ -46,6 +48,8 @@ Playable work-in-progress vertical slice:
 | Pause / resume | `Esc` |
 | Skip tutorial | `X` (or the `X · chhodo` slip in the HUD) |
 | Menu | Mouse click (or the `Ruko` tag in the HUD) |
+
+Gamepad: left stick steers and drives with `A`/`B` for accelerate/brake, `LB` handbrake/drift, `RB` or `RT` nitro boost, `X`/`Y` kick, right-stick click throws a momo, left-stick click honks, `Start` pauses and `Back` resets. On touch screens the HUD's round `Boost` button (bottom-right) holds nitro while pressed.
 
 ## Run it
 
@@ -81,9 +85,9 @@ godot --headless --path . --fixed-fps 60 --script tests/test_ui_controls.gd
 ```
 
 - `test_smoke_match.gd` boots `main.tscn`, starts a match and drives the player a short distance.
-- `test_match_rules.gd` checks 129 gameplay rules: driving, drift/mini-boost, restock, delivery, kick/throw/horn, crash loss, pause/resume, finish, outcomes, difficulty presets, restart, hit feedback, tip warning, comeback/VIP bonuses, fair AI mistakes/guarded rescue, tutorial steps and prefs.
+- `test_match_rules.gd` checks 216 gameplay rules: driving, drift/mini-boost, restock, delivery, kick/throw/horn, crash loss, pause/resume, finish, outcomes, difficulty presets, restart, hit feedback, tip warning, comeback/VIP bonuses, fair AI mistakes/guarded rescue, tutorial steps and prefs, camera collision/fade, nitro canisters/boost meter/minimap, input bindings (`device: -1`), drift+nitro stacking and AI canister pickups/boost.
 - `test_full_match.gd` simulates three full 120-second matches (easy, normal, hard) and checks that the AI plays and each match produces one result.
-- `test_ui_controls.gd` drives the menu, settings, pause and result screens with simulated mouse clicks, touch taps and keyboard input (86 checks: focus, signals, sound/shake/difficulty wiring, tutorial replay/skip, pause safety).
+- `test_ui_controls.gd` drives the menu, settings, pause, result and HUD screens with simulated mouse clicks, touch taps and keyboard input (108 checks: focus, signals, sound/shake/difficulty wiring, tutorial replay/skip, pause safety, minimap/boost HUD state and the touch boost button hold/release).
 - Note: Godot may print a harmless "ObjectDB instances were leaked at exit" warning because the tests quit without freeing the scene tree.
 
 ## Tuning and data
@@ -92,13 +96,13 @@ Every gameplay number is an `@export` property, editable in the Inspector on the
 
 - **Main** (`scripts/game.gd`): match length, steamer count, restock/delivery radii and intervals, kick/throw/horn tuning, scoring, spawn, difficulty.
 - **Player / Rival** (`scripts/scooter.gd`): speed, acceleration, braking, steering, gravity, knockback, visual colours.
-- **AI** (`scripts/ai_driver.gd`): easy/normal/hard speed, route and combat presets.
-- **Feel / drift** (`scripts/feel_config.gd`): drift grip, steering, drag, mini-boost window and strength, smoke and skid-mark pools, drift sound levels.
-- **Camera** (`scripts/follow_camera.gd`): distance, height, follow smoothing, wall avoidance.
+- **AI** (`scripts/ai_driver.gd`): easy/normal/hard speed, route and combat presets, plus nitro/canister tunables (boost thresholds, detour radius, extra-distance budget, seek meter, timeouts).
+- **Feel / drift / nitro** (`scripts/feel_config.gd`): drift grip, steering, drag, mini-boost window and strength, smoke and skid-mark pools, sound levels; nitro boost meter drain/speed/impulse, canister refill/radius/respawn and canister colours.
+- **Camera** (`scripts/follow_camera.gd`): distance, height, follow smoothing, wall avoidance, collision sweep margin, fade timing/alpha.
 
 Other places to change things:
 
-- `scripts/map_data.gd` — grid dimensions, delivery points, spawns, match constants.
+- `scripts/map_data.gd` — grid dimensions, delivery points, canister spots (`CANISTER_SPOTS`), spawns, match constants.
 - `scripts/feel_config.gd` — hit feedback, tip warning, tutorial, comeback/VIP and fair-AI constants.
 - `data/hinglish.json` — every UI string (`ui` dict) and meme line (`memes`), in one place.
 - `scripts/ui_style.gd` / `scripts/counter_menu.gd` / `scripts/counter_hud.gd` / `scripts/counter_pause.gd` / `scripts/counter_result.gd` / `scripts/counter_settings.gd` — the hand-drawn order-counter UI screens, palette and helpers.
