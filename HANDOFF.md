@@ -4,9 +4,10 @@ _Last updated: 2026-12-31._
 
 ## Current state
 
-Branch `main` is synced with `origin/main` at `f833f56` (plus any later docs-only
-commits). The hand-drawn "momo shop order counter" UI (`288adf3`, `1c3e820`, `de40519`)
-and the earlier player-experience pass (`69b6b55`) are **complete and pushed**.
+Branch `main` is synced with `origin/main` at `d0b2549` (plus any later docs-only
+commits). The hand-drawn "momo shop order counter" UI (`288adf3`, `1c3e820`, `de40519`),
+the earlier player-experience pass (`69b6b55`), Task 1 Drift (`f833f56`) and Task 2
+Camera (`d0b2549`) are **complete and pushed**; Task 2 awaits the user's hand-test.
 
 - **Menu / HUD / Pause / Result / Settings**: all custom drawn with `assets/ui/*.png` +
   `CounterStyle` (`scripts/ui_style.gd`): ink black, paper cream, one red, one blue,
@@ -58,41 +59,43 @@ Working rules for this pass:
   `test_ui_controls.gd` 86/86 PASS; `test_full_match.gd` three matches failures=0;
   `test_smoke_match.gd` passes. A rendered windowed drift frame showed twin skid marks
   and smoke.
-- User has been asked to hand-test Task 1 before Task 2 begins. Do not start Task 2
+- User hand-tested Task 1 and confirmed; Task 2 was started next.
+
+**Task 2 — Camera collision / fade: DONE, pushed (`d0b2549`), awaiting hand-test.**
+- `scripts/follow_camera.gd` now keeps the smoothed unobstructed camera in `_base_pos`
+  and places the real camera on a boom from the look pivot (`target + look_height`).
+  A `SphereShape3D` (`collision_margin`, default 0.35 m) is swept with `cast_motion`
+  from the pivot to the boom end against camera-occluder layer 2; pull-in is fast and
+  hard-clamped to the safe fraction (so the smoothed camera can never lag into a wall),
+  pull-out eases back with `pull_out_smooth`. Shake offsets are re-clamped with the
+  same sweep. New exported tunables live under Collision / Occlusion Fade on
+  `FollowCamera` (`pull_in_smooth`, `pull_out_smooth`, `fade_blocking_buildings`,
+  `fade_alpha`, `fade_to_ghost_speed`, `fade_to_solid_speed`, `fade_linger`).
+- Buildings/landmarks (`HouseBuilder`, `TempleBuilder`, `StupaBuilder`,
+  `MomoMahalBuilder`, `GateBuilder`, `ChautaraBuilder`, `BazaarStallBuilder`,
+  `RampBuilder`) keep driving layer 1 and add layer 2 + group `camera_occluder`.
+  `WorldColliders` (ground + outer boundary walls) adds layer 2 only, so the camera
+  stays in front of the boundary without fading. Thin props/lamps/trees are ignored
+  by the camera mask.
+- Fade: pull-in blocker, line-of-sight rays (camera to pivot/head) and a near-camera
+  overlap check while squeezed feed the fade set. Building meshes get per-surface
+  duplicated `StandardMaterial3D` copies with `TRANSPARENCY_ALPHA` (shadows off while
+  ghosted; `Label3D` signs fade too; colliders stay solid); the original surface
+  overrides/shadows/labels are restored when alpha returns to 1, with a `fade_linger`
+  hold to avoid flicker. All fades restore on `snap()`, `set_menu_view(true)` and
+  `_exit_tree()`. `add_shake`, `set_shake_enabled`, `set_menu_view`, `snap()` and
+  `set_menu_view(false)` kept working; additive helpers `get_occlusion_fraction()`,
+  `get_active_fade_count()`, `get_fade_alpha(node)`, `is_node_faded(node)`.
+- Tests: `tests/test_match_rules.gd` now 151/151 PASS (22 new camera checks: occluder
+  registration/layers, gully pull-in, ghost material, 8-yaw overlap sweep at two tight
+  spots, corner snap, boundary wall pull-in without fade, fade restore, menu orbit,
+  shake offset); `test_ui_controls.gd` 86/86 PASS; `test_full_match.gd` three matches
+  failures=0; `test_smoke_match.gd` passes. Rendered windowed frames verified in the
+  gully (fade on vs off), gap corners, diagonal and flyover.
+- User has been asked to hand-test Task 2 before Task 3 begins. Do not start Task 3
   until they say continue.
 
-**Task 2 — Camera collision / fade: NEXT (not started).**
-- User requirement: smooth pull-in when a building blocks the view, fade blocking
-  buildings, never let the camera sit inside walls; check narrow gullies and corners.
-- Current code: `scripts/follow_camera.gd` (class `FollowCamera`, exported framing/
-  smoothing/FOV/collision/shake/menu values). `_avoid_walls(from, desired)` does a
-  single physics ray from `target + look_height` to the desired camera position and
-  returns `hit + normal * collision_margin` (clamped at least 1.2 m from the target).
-  It is called *before* the position lerp in `_process`, so the smoothed camera can
-  still lag into/through a wall when the pull-in changes suddenly, and it can only
-  handle the ray's single blocker. No building fade exists yet. `snap()` and
-  `_on_target_respawned()` also call `_avoid_walls`; menu orbit bypasses it.
-- Geometry for occlusion/fade: `scripts/city_builder.gd` spawns `HouseBuilder`,
-  `TempleBuilder`, `StupaBuilder`, `MomoMahalBuilder`, `GateBuilder`, stalls, etc.
-  `scripts/modules/house_builder.gd` is a `StaticBody3D` with one merged
-  `MeshInstance3D` child (around line 53) plus a box collider; landmarks follow the
-  same StaticBody3D + merged mesh pattern. `scripts/street_builder.gd` builds ground/
-  roads; `scripts/boundary_city.gd` is distant backdrop. `scripts/world_builder.gd`
-  adds Street/City/BoundaryCity and boundary colliders. `scripts/map_data.gd` has
-  block/road layout. Narrow tests spots: gully block (`_build_gully_block()` in city
-  builder, 5 m gully at x ≈ -17.75) and flyover corridor (x ≈ -51).
-- Suggested direction: separate collision pull-in from smoothing so the *final*
-  camera position is always validated (sphere/ray sweep along target→desired, clamp
-  after smoothing or use a pull-in offset that cannot cross a wall); make pull-in
-  fast and pull-out smooth; find which house/landmark the ray hits (collider owner)
-  and fade/ghost that building only via its mesh material (keep its collider solid),
-  restoring when clear; avoid permanent/noisy fading. Keep `camera.add_shake`,
-  `set_shake_enabled`, `set_menu_view`, `snap()` and `set_menu_view(false)` working.
-- Add checks to `tests/test_match_rules.gd` (camera position outside walls, pull-in
-  in narrow gully/corner, fade state/restore) while preserving existing 129 checks,
-  and verify with rendered frames from normal windowed runs.
-
-**Task 3 — Nitro canisters / boost meter (not started).**
+**Task 3 — Nitro canisters / boost meter: NEXT (not started).**
 - Requirements: gas-canister pickups placed around the map (not boost pads) refill a
   boost meter; `Shift` spends it for boost. Canisters respawn. The task says they show
   on the minimap and risky gullies have more. AI riders can collect and use boost too.

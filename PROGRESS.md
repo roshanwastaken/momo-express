@@ -184,7 +184,7 @@ Repo docs: `README.md` (overview, controls, setup, tests), `CONTRIBUTING.md`,
 
 ### 2026-12-31 pass — drift, camera, nitro, animation and adaptive AI (in progress)
 
-Branch `main` at `69b6b55` (synced with `origin/main`; `master` is the untouched
+Branch `main` at `d0b2549` (synced with `origin/main`; `master` is the untouched
 Three.js prototype). Unfinished before this pass: the camera/gameplay-feel work
 (camera framing/avoidance polish, optional first-person POV decision, extra motion
 and FX), hand playtest of the full window, and the deferred navigation, map-landmark
@@ -201,8 +201,18 @@ the user confirms):
    in `CREDITS.md`; 17 new drift checks in `tests/test_match_rules.gd` (129 total).
    Verified: all four headless tests pass and a rendered drift frame shows twin skid
    marks and tyre smoke.
-2. **Camera:** smooth pull-in when a building blocks the view, fade blocking buildings
-   and never let the camera sit inside walls. Test narrow gullies and corners.
+2. **Camera (done, awaiting hand-test):** smooth pull-in when a building blocks the
+   view, fade blocking buildings and never let the camera sit inside walls. Checked
+   narrow gullies and corners. `FollowCamera` sweeps a `SphereShape3D` (0.35 m) from the
+   look pivot to the smoothed boom end against occlusion layer 2, hard-clamping pull-in
+   and easing pull-out; buildings/landmarks/ramp stay solid on layer 1 and add layer 2 +
+   group `camera_occluder`, outer boundary walls add layer 2 only. Blockers and
+   near-camera walls ghost via duplicated alpha-blended `StandardMaterial3D` surface
+   overrides + faded `Label3D` signs, restoring when clear. Tunables exported on
+   `FollowCamera` (Collision / Occlusion Fade). Tests: `tests/test_match_rules.gd`
+   151/151 PASS (22 new camera checks), `test_ui_controls.gd` 86/86 PASS,
+   `test_full_match.gd` failures=0, smoke passes; windowed frames verified in the gully
+   (fade on/off), gap corners, diagonal and flyover. Commit `d0b2549`.
 3. **Nitro:** gas canisters placed around the map (not boost pads) refill a boost meter;
    `Shift` uses boost. They respawn, show on the minimap, and risky gullies have more.
    AI can collect and use them too. Add touch and gamepad inputs.
