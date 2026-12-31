@@ -29,11 +29,14 @@ var _rear_wheel: MeshInstance3D
 var _stack_root: Node3D
 var _stack_tiers: Array[MeshInstance3D] = []
 var _stack_lid: MeshInstance3D
+var _tip_shell: MeshInstance3D
+var _tip_shell_mat: StandardMaterial3D
 var _steam_puffs: Array[MeshInstance3D] = []
 var _kick_leg: Node3D
 var _built := false
 
 var _steamer_count := 0
+var _shown_count := 0
 var _wheel_spin := 0.0
 var _steer_visual := 0.0
 var _lean := 0.0
@@ -43,6 +46,10 @@ var _kick_t := 0.0
 var _kick_side := 1.0
 var _jolt_t := 0.0
 var _jolt_strength := 0.0
+var _tip_warn_t := 0.0
+var _tip_warn_duration := 0.0
+var _tip_lean := 0.0
+var _tip_lean_dir := 1.0
 
 
 func _ready() -> void:
@@ -71,17 +78,29 @@ func set_steamer_count(count: int) -> void:
 	_steamer_count = clampi(count, 0, MAX_TIERS)
 	if not _built:
 		return
+	# During a tip warning the top steamer stays visible while it wobbles and
+	# flashes, then drops when the warning finishes (see update_visual).
+	if _steamer_count >= _shown_count or _tip_warn_t <= 0.0:
+		_shown_count = _steamer_count
+		_apply_visible_count()
+
+
+func _apply_visible_count() -> void:
 	for i in range(_stack_tiers.size()):
-		_stack_tiers[i].visible = i < _steamer_count
+		_stack_tiers[i].visible = i < _shown_count
 	if _stack_lid != null:
-		_stack_lid.visible = _steamer_count > 0
-		_stack_lid.position.y = _stack_tiers[0].position.y + float(maxi(_steamer_count - 1, 0)) * 0.185 + 0.10
+		_stack_lid.visible = _shown_count > 0
+		_stack_lid.position.y = _stack_tiers[0].position.y + float(maxi(_shown_count - 1, 0)) * 0.185 + 0.10
 	for i in range(_steam_puffs.size()):
-		_steam_puffs[i].visible = _steamer_count > 0
+		_steam_puffs[i].visible = _shown_count > 0
 
 
 func get_steamer_count() -> int:
 	return _steamer_count
+
+
+func get_shown_steamer_count() -> int:
+	return _shown_count
 
 
 ## Swing a boot out to the side for a kick. `side`: -1 = left, +1 = right.
@@ -96,6 +115,26 @@ func play_kick(side: int) -> void:
 func jolt(strength: float = 1.0) -> void:
 	_jolt_t = JOLT_DURATION
 	_jolt_strength = maxf(_jolt_strength, strength)
+
+
+## Start the pre-fall warning on the steamer stack: it leans, flashes a
+## warning shell around the carrier and settles after `duration` seconds.
+func tip_warning(duration: float = FeelConfig.TIP_WARN_SECONDS) -> void:
+	_tip_warn_duration = maxf(duration, 0.01)
+	_tip_warn_t = maxf(_tip_warn_t, _tip_warn_duration)
+	_tip_lean_dir = -1.0 if _tip_lean_dir > 0.0 else 1.0
+	if _tip_shell != null:
+		_tip_shell.visible = true
+
+
+func is_tip_warning() -> bool:
+	return _tip_warn_t > 0.0
+
+
+func tip_warning_ratio() -> float:
+	if _tip_warn_t <= 0.0:
+		return 0.0
+	return clampf(_tip_warn_t / maxf(_tip_warn_duration, 0.01), 0.0, 1.0)
 
 
 func update_visual(delta: float, speed: float, steer_input: float, throttle: float) -> void:
@@ -138,6 +177,33 @@ func update_visual(delta: float, speed: float, steer_input: float, throttle: flo
 				_kick_leg.visible = false
 		else:
 			_kick_leg.visible = false
+	# Tip warning: leaning carrier + pulsing shell around the stack.
+	if _tip_warn_t > 0.0:
+		_tip_warn_t = maxf(_tip_warn_t - delta, 0.0)
+	if _tip_warn_t <= 0.0 and _shown_count != _steamer_count:
+		_shown_count = _steamer_count
+		_apply_visible_count()
+	var tip_ratio := clampf(_tip_warn_t / maxf(_tip_warn_duration, 0.01), 0.0, 1.0)
+	var tip_target := 0.0
+	if _tip_warn_t > 0.0:
+		tip_target = _tip_lean_dir * FeelConfig.TIP_LEAN_RADIANS * (0.55 + 0.45 * tip_ratio)
+	_tip_lean = lerpf(_tip_lean, tip_target, 1.0 - exp(-FeelConfig.TIP_LEAN_BLEND * delta))
+	if _tip_shell != null:
+		if _tip_warn_t > 0.0:
+			_tip_shell.visible = true
+			var pulse := 0.5 + 0.5 * sin(_time * FeelConfig.TIP_FLASH_SPEED)
+			var alpha := lerpf(FeelConfig.TIP_FLASH_MIN_ALPHA, FeelConfig.TIP_FLASH_MAX_ALPHA, pulse)
+			_tip_shell_mat.albedo_color = Color(
+				FeelConfig.TIP_SHELL_COLOR.r,
+				FeelConfig.TIP_SHELL_COLOR.g,
+				FeelConfig.TIP_SHELL_COLOR.b,
+				alpha * maxf(tip_ratio, 0.35)
+			)
+			var shell_scale := 1.0 + 0.035 * sin(_time * FeelConfig.TIP_FLASH_SPEED * 0.5)
+			_tip_shell.scale = Vector3(shell_scale, 1.0, shell_scale)
+		else:
+			_tip_shell.visible = false
+
 	# Hit jolt: quick damped shake on body, rider and the steamer stack.
 	var shake := Vector3.ZERO
 	var stack_tilt := 0.0
@@ -153,10 +219,11 @@ func update_visual(delta: float, speed: float, steer_input: float, throttle: flo
 	_rider_inst.position.x = shake.x * 0.8
 	_scarf_inst.position = shake * 0.6
 	_stack_root.position = RACK_CENTER + shake * 1.2
-	_stack_root.rotation.z = lerpf(_stack_root.rotation.z, stack_tilt, 1.0 - exp(-18.0 * delta))
-	_stack_root.rotation.x = lerpf(_stack_root.rotation.x, stack_tilt * 0.45, 1.0 - exp(-14.0 * delta))
+	var stack_z := stack_tilt + _tip_lean
+	_stack_root.rotation.z = lerpf(_stack_root.rotation.z, stack_z, 1.0 - exp(-18.0 * delta))
+	_stack_root.rotation.x = lerpf(_stack_root.rotation.x, stack_tilt * 0.45 + _tip_lean * 0.4, 1.0 - exp(-14.0 * delta))
 	# Steam puffs
-	if _steamer_count > 0:
+	if _shown_count > 0:
 		for i in range(_steam_puffs.size()):
 			var phase := fmod(_time * 0.55 + float(i) / float(_steam_puffs.size()), 1.0)
 			var puff := _steam_puffs[i]
@@ -466,6 +533,31 @@ func _build_steamer_stack() -> void:
 	_stack_lid = lid_mb.build_instance("SteamerLid")
 	_stack_lid.position = Vector3(0.0, 0.21, 0.0)
 	_stack_root.add_child(_stack_lid)
+
+	# Pre-fall warning shell around the stack (hidden until tip_warning()).
+	var shell_mesh := CylinderMesh.new()
+	shell_mesh.top_radius = FeelConfig.TIP_SHELL_RADIUS
+	shell_mesh.bottom_radius = FeelConfig.TIP_SHELL_RADIUS
+	shell_mesh.height = FeelConfig.TIP_SHELL_HEIGHT
+	shell_mesh.radial_segments = 16
+	shell_mesh.rings = 1
+	shell_mesh.cap_top = false
+	shell_mesh.cap_bottom = false
+	_tip_shell_mat = StandardMaterial3D.new()
+	_tip_shell_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_tip_shell_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_tip_shell_mat.albedo_color = Color(FeelConfig.TIP_SHELL_COLOR.r, FeelConfig.TIP_SHELL_COLOR.g, FeelConfig.TIP_SHELL_COLOR.b, 0.0)
+	_tip_shell_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_tip_shell_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	_tip_shell_mat.disable_receive_shadows = true
+	_tip_shell = MeshInstance3D.new()
+	_tip_shell.name = "TipWarningShell"
+	_tip_shell.mesh = shell_mesh
+	_tip_shell.material_override = _tip_shell_mat
+	_tip_shell.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_tip_shell.position = Vector3(0.0, 0.55, 0.0)
+	_tip_shell.visible = false
+	_stack_root.add_child(_tip_shell)
 
 	# Soft steam puffs
 	var steam_mat := StandardMaterial3D.new()

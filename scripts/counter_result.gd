@@ -27,8 +27,8 @@ const STAMP_X := 98.0
 const STAMP_Y := -82.0
 const STAMP_SCALE := 0.62
 
-const ROW_START_Y := 36.0
-const ROW_STEP := 26.0
+const ROW_START_Y := 32.0
+const ROW_STEP := 22.0
 
 var _strings: Dictionary = {}
 var _result: Dictionary = {}
@@ -249,6 +249,7 @@ func _draw_content(panel_abs: Vector2, prot: float) -> void:
 	var rows := [
 		["result.deliveries", "deliveries"],
 		["result.kicks", "kicks"],
+		["result.momosDropped", "steamers_lost"],
 		["result.momoHits", "momo_hits"],
 		["result.momoThrown", "throws"],
 		["result.steamersLeft", ""],
@@ -270,7 +271,7 @@ func _draw_content(panel_abs: Vector2, prot: float) -> void:
 		CounterStyle.draw_text_centered(self, f_body_bold, str(pv), Vector2(-STAMP_X, y), 18, CounterStyle.INK)
 		CounterStyle.draw_text_centered(self, f_body_bold, str(rv), Vector2(STAMP_X, y), 18, CounterStyle.INK)
 
-	CounterStyle.wobble_line(self, Vector2(-212.0, 160.0), Vector2(212.0, 159.4), Color(CounterStyle.INK, 0.3), 1.8, 1.0, 2.8)
+	CounterStyle.wobble_line(self, Vector2(-212.0, 158.0), Vector2(212.0, 157.4), Color(CounterStyle.INK, 0.3), 1.8, 1.0, 2.8)
 
 	_draw_again(panel_abs, prot)
 	_draw_menu_btn(panel_abs, prot)

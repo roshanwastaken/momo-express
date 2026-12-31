@@ -14,8 +14,10 @@ This is the **Godot 4.8 rebuild** (GDScript, Jolt physics, Compatibility rendere
 - **Carry up to 5 momo steamers.** They are visible on the back of your scooter and fall off when you crash hard, get kicked, or get hit by a thrown steamer.
 - **Deliver:** slow down inside the highlighted delivery ring to hand over your steamers (3 points per steamer). The target rotates between four landmarks, and moves after a handover or every 30 seconds.
 - **Restock:** pull into the Momo Mahal forecourt and stop to reload your steamers.
-- **Brawl:** kick left or right, throw a whole steamer in an arc, or honk the horn. Kicks make the rival drop steamers; a thrown steamer knocks steamers loose if it hits.
-- **Play Vs AI** on Aasan (easy), Normal or Mushkil (hard) difficulty. You win by having the higher score when the clock hits zero.
+- **Brawl:** kick left or right, throw a whole steamer in an arc, or honk the horn. Kicks make the rival drop steamers; a thrown steamer knocks steamers loose if it hits. Losing steamers shows a short tip warning (leaning stack, creak, red screen edge) before the stack drops.
+- **Comeback & VIP order:** a rider who falls behind earns +2 bonus points on their next delivery. In the final 30 seconds the delivery beacon turns gold as a VIP order worth +5 bonus points.
+- **Play Vs AI** on Aasan (easy), Normal or Mushkil (hard) difficulty. The AI makes occasional fair-play mistakes and only rescues itself from a stuck spot when off camera. You win by having the higher score when the clock hits zero.
+- **First-delivery tutorial:** your first match walks through drive, restock, deliver, kick and throw in about 30 seconds. Skip with `X` or replay it from Settings.
 - **Hinglish UI and meme lines** drawn from one data file, `data/hinglish.json`.
 
 Current rules use a 120-second match clock, 5 steamers and 3 points per delivery. All of these are exported tunables on the `Main` node in `main.tscn`.
@@ -24,7 +26,7 @@ Current rules use a 120-second match clock, 5 steamers and 3 points per delivery
 
 Playable work-in-progress vertical slice:
 
-- **Done:** golden-hour map "Momo Chowk" (modular landmarks, temple, stupas, bazaar, Momo Mahal, ramps, street dressing); procedural scooter, rider and steamer stack; follow camera with wall avoidance and impact shake; procedural sound effects; full Vs-AI match loop with waypoint AI, combat, restock/delivery rotation, scoring, timer, pause and results; hand-drawn "momo shop order counter" UI for the menu, HUD, pause, result receipt and settings (sound on/off + rival difficulty).
+- **Done:** golden-hour map "Momo Chowk" (modular landmarks, temple, stupas, bazaar, Momo Mahal, ramps, street dressing); procedural scooter, rider and steamer stack; follow camera with wall avoidance and impact shake; procedural sound effects; full Vs-AI match loop with waypoint AI, combat, restock/delivery rotation, scoring, timer, pause and results; hand-drawn "momo shop order counter" UI for the menu, HUD, pause, result receipt and settings (sound, screen shake, rival difficulty, replay tutorial); player-feel pass with hit feedback (wobble, dust, flying momos, hit-stop, floating text), tip warnings, first-delivery tutorial, comeback/VIP bonuses, fair AI mistakes and guarded stuck rescue, and a 6-row receipt with dropped momos.
 - **In progress:** camera angles, gameplay feel and visual effects pass (speed/lens feedback, stronger sense of motion). First-person POV is under consideration as an optional camera mode, not a replacement for the chase camera.
 - **Planned:** navigation aids (route arrow/minimap), map landmarks, load-shedding district event, full-hand playtest and tuning, touch/gamepad support, multiplayer, web and mobile builds, custom characters and story mode.
 
@@ -42,6 +44,7 @@ Playable work-in-progress vertical slice:
 | Throw momo | `F` |
 | Horn | `H` |
 | Pause / resume | `Esc` |
+| Skip tutorial | `X` (or the `X · chhodo` slip in the HUD) |
 | Menu | Mouse click (or the `Ruko` tag in the HUD) |
 
 ## Run it
@@ -78,9 +81,9 @@ godot --headless --path . --fixed-fps 60 --script tests/test_ui_controls.gd
 ```
 
 - `test_smoke_match.gd` boots `main.tscn`, starts a match and drives the player a short distance.
-- `test_match_rules.gd` checks 59 gameplay rules: driving, restock, delivery, kick/throw/horn, crash loss, pause/resume, finish, outcomes, difficulty presets and restart.
+- `test_match_rules.gd` checks 112 gameplay rules: driving, restock, delivery, kick/throw/horn, crash loss, pause/resume, finish, outcomes, difficulty presets, restart, hit feedback, tip warning, comeback/VIP bonuses, fair AI mistakes/guarded rescue, tutorial steps and prefs.
 - `test_full_match.gd` simulates three full 120-second matches (easy, normal, hard) and checks that the AI plays and each match produces one result.
-- `test_ui_controls.gd` drives the menu, settings, pause and result screens with simulated mouse clicks, touch taps and keyboard input (64 checks: focus, signals, sound/difficulty wiring, pause safety).
+- `test_ui_controls.gd` drives the menu, settings, pause and result screens with simulated mouse clicks, touch taps and keyboard input (86 checks: focus, signals, sound/shake/difficulty wiring, tutorial replay/skip, pause safety).
 - Note: Godot may print a harmless "ObjectDB instances were leaked at exit" warning because the tests quit without freeing the scene tree.
 
 ## Tuning and data
@@ -95,6 +98,7 @@ Every gameplay number is an `@export` property, editable in the Inspector on the
 Other places to change things:
 
 - `scripts/map_data.gd` — grid dimensions, delivery points, spawns, match constants.
+- `scripts/feel_config.gd` — hit feedback, tip warning, tutorial, comeback/VIP and fair-AI constants.
 - `data/hinglish.json` — every UI string (`ui` dict) and meme line (`memes`), in one place.
 - `scripts/ui_style.gd` / `scripts/counter_menu.gd` / `scripts/counter_hud.gd` / `scripts/counter_pause.gd` / `scripts/counter_result.gd` / `scripts/counter_settings.gd` — the hand-drawn order-counter UI screens, palette and helpers.
 - `tools/gen_ui_art.py` — regenerates the hand-drawn UI PNGs in `assets/ui/` (needs Python 3 with Pillow).
@@ -112,6 +116,7 @@ Other places to change things:
 | `scripts/waypoint_graph.gd`, `scripts/ai_driver.gd` | Road-graph routing with turn penalties, and the rival rider AI (deliver / restock / recover, combat, stuck rescue) |
 | `scripts/momo_projectile.gd`, `scripts/sfx.gd` | Thrown steamer projectile and fully procedural sound kit |
 | `scripts/ui.gd`, `scripts/counter_*.gd`, `scripts/ui_style.gd` | UI shell ("order counter" menu, HUD, pause, result receipt and settings) |
+| `scripts/feel_config.gd`, `scripts/feel_fx.gd` | Player-feel tunables and pooled dust / flying-momo hit effects |
 | `assets/ui/`, `tools/gen_ui_art.py` | Hand-drawn UI art and its generator |
 | `assets/fonts/`, `assets/third_party/` | OFL fonts and credited CC0 3D assets |
 | `data/` | Hinglish strings/memes (`hinglish.json`; old unused `neplish.json` kept for reference) |

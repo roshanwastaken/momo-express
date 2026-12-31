@@ -40,6 +40,8 @@ extends Camera3D
 @export var collision_margin := 0.35
 
 @export_group("Impact Shake")
+## Master camera shake switch from Settings. When off, add_shake() is ignored.
+@export var shake_enabled := true
 ## How fast shake fades per second.
 @export var shake_decay := 5.5
 ## Max camera offset in metres at shake amount 1.0.
@@ -135,7 +137,20 @@ func is_menu_view() -> bool:
 
 ## Add a temporary camera shake. `amount` 0.12 for a delivery, 0.42+ for a big hit.
 func add_shake(amount: float) -> void:
+	if not shake_enabled:
+		return
 	_shake = clampf(maxf(_shake, amount), 0.0, 1.6)
+
+
+## Settings toggle: when turned off, any active shake is cleared immediately.
+func set_shake_enabled(enabled: bool) -> void:
+	if shake_enabled == enabled:
+		return
+	shake_enabled = enabled
+	if not shake_enabled:
+		global_position -= _shake_offset
+		_shake_offset = Vector3.ZERO
+		_shake = 0.0
 
 
 func _on_target_respawned() -> void:
@@ -214,6 +229,12 @@ func _apply_shake_offset() -> void:
 
 
 func _update_shake(delta: float) -> void:
+	if not shake_enabled:
+		if _shake_offset != Vector3.ZERO:
+			global_position -= _shake_offset
+			_shake_offset = Vector3.ZERO
+		_shake = 0.0
+		return
 	_shake = maxf(_shake - _shake * shake_decay * delta - 0.02 * delta, 0.0)
 	if _shake <= 0.001:
 		_shake = 0.0

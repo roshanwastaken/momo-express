@@ -7,10 +7,12 @@ extends Control
 ## small enough to read while riding. All drawn in _draw(), no Godot theme.
 
 signal pause_pressed
+signal tutorial_skip_pressed
 
 const HUD_MARGIN := 14.0
 const TOAST_LIFE := 2.4
 const BANNER_LIFE := 1.0
+const SKIP_ROT_DEG := 1.4
 
 var strings: Dictionary = {}
 
@@ -25,6 +27,11 @@ var _banner_text := ""
 var _banner_age := -1.0
 var _hover_pause := false
 var _pressed_pause := false
+var _hover_skip := false
+var _pressed_skip := false
+var _edge_time := 0.0
+var _float_texts: Array[Dictionary] = []
+var _float_rng := RandomNumberGenerator.new()
 
 const YOU_VISIBLE := Vector2(256.0, 118.0)
 const RIVAL_VISIBLE := Vector2(232.0, 108.0)
@@ -36,6 +43,7 @@ func _ready() -> void:
 	mouse_default_cursor_shape = Control.CURSOR_ARROW
 	resized.connect(queue_redraw)
 	mouse_exited.connect(_on_mouse_exited)
+	_float_rng.randomize()
 
 
 func _t(key: String) -> String:
@@ -49,7 +57,28 @@ func reset_animations() -> void:
 	_banner_age = -1.0
 	_hover_pause = false
 	_pressed_pause = false
+	_hover_skip = false
+	_pressed_skip = false
+	_edge_time = 0.0
+	_float_texts.clear()
 	_has_state = false
+	queue_redraw()
+
+
+## Floating score / loss text near a rider's HUD slip. `anchor`: "player" or
+## "rival"; `color_name`: "red" or "blue".
+func spawn_float_text(text: String, anchor: String, color_name: String = "red") -> void:
+	if text == "":
+		return
+	if _float_texts.size() >= FeelConfig.FLOAT_TEXT_POOL_SIZE:
+		_float_texts.remove_at(0)
+	_float_texts.append({
+		"text": text,
+		"anchor": anchor,
+		"color": color_name,
+		"age": 0.0,
+		"drift": _float_rng.randf_range(-FeelConfig.FLOAT_TEXT_DRIFT, FeelConfig.FLOAT_TEXT_DRIFT),
+	})
 	queue_redraw()
 
 
@@ -102,6 +131,14 @@ func _process(delta: float) -> void:
 		if _banner_age > BANNER_LIFE:
 			_banner_age = -1.0
 			_banner_text = ""
+	_edge_time += delta
+	var i := _float_texts.size() - 1
+	while i >= 0:
+		var ft := _float_texts[i]
+		ft["age"] = float(ft["age"]) + delta
+		if float(ft["age"]) >= FeelConfig.FLOAT_TEXT_LIFE:
+			_float_texts.remove_at(i)
+		i -= 1
 	queue_redraw()
 
 
@@ -118,40 +155,78 @@ func _pause_hit(pos: Vector2) -> bool:
 	return absf(d.x) <= 44.0 and absf(d.y) <= 19.0
 
 
+func _skip_pos() -> Vector2:
+	return Vector2(size.x * 0.5 + 207.0, size.y - 108.0)
+
+
+func _skip_hit(pos: Vector2) -> bool:
+	if not bool(_state.get("tutorial_active", false)):
+		return false
+	var d := (pos - _skip_pos()).rotated(-deg_to_rad(SKIP_ROT_DEG))
+	return absf(d.x) <= 70.0 and absf(d.y) <= 24.0
+
+
 func _gui_input(event: InputEvent) -> void:
 	if not is_visible_in_tree() or not _has_state:
 		return
 	if event is InputEventMouseMotion:
-		var hovered := _pause_hit((event as InputEventMouseMotion).position)
-		if hovered != _hover_pause:
-			_hover_pause = hovered
-			mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if hovered else Control.CURSOR_ARROW
+		var pos := (event as InputEventMouseMotion).position
+		var hp := _pause_hit(pos)
+		var hs := _skip_hit(pos)
+		if hp != _hover_pause or hs != _hover_skip:
+			_hover_pause = hp
+			_hover_skip = hs
+			mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if (hp or hs) else Control.CURSOR_ARROW
 			queue_redraw()
 	elif event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
 		if mb.button_index != MOUSE_BUTTON_LEFT:
 			return
-		var inside := _pause_hit(mb.position)
+		var over_pause := _pause_hit(mb.position)
+		var over_skip := _skip_hit(mb.position)
 		if mb.pressed:
-			if inside:
+			if over_pause:
 				_pressed_pause = true
+				_pressed_skip = false
+				_hover_pause = true
+				_hover_skip = false
 				accept_event()
 				queue_redraw()
-			elif _hover_pause:
+			elif over_skip:
+				_pressed_skip = true
+				_pressed_pause = false
+				_hover_skip = true
 				_hover_pause = false
+				accept_event()
+				queue_redraw()
+			elif _hover_pause or _hover_skip:
+				_hover_pause = false
+				_hover_skip = false
 				queue_redraw()
 		else:
-			var was := _pressed_pause
+			var was_pause := _pressed_pause
+			var was_skip := _pressed_skip
 			_pressed_pause = false
-			if was and inside:
+			_pressed_skip = false
+			if was_pause and over_pause:
 				accept_event()
+				queue_redraw()
 				pause_pressed.emit()
-			queue_redraw()
+			elif was_skip and over_skip:
+				accept_event()
+				queue_redraw()
+				tutorial_skip_pressed.emit()
+			else:
+				_hover_pause = over_pause
+				_hover_skip = over_skip
+				queue_redraw()
 
 
 func _on_mouse_exited() -> void:
 	_hover_pause = false
 	_pressed_pause = false
+	_hover_skip = false
+	_pressed_skip = false
 	mouse_default_cursor_shape = Control.CURSOR_ARROW
 	queue_redraw()
 
@@ -219,8 +294,11 @@ func _draw() -> void:
 	_draw_restock_chip(w, h)
 	_draw_controls(h)
 	_draw_pause_button()
+	_draw_tip_warning(w, h)
 	_draw_toast(w)
 	_draw_banner(w, h)
+	_draw_tutorial_skip()
+	_draw_float_texts(w)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
@@ -241,6 +319,11 @@ func _draw_you() -> void:
 	draw_set_transform(c, deg_to_rad(-1.6), Vector2.ONE)
 	draw_string(f_body, o + Vector2(102.0, 84.0), _t("hud.matchScore"), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, CounterStyle.INK_SOFT)
 	CounterStyle.wobble_line(self, o + Vector2(102.0, 94.0), o + Vector2(216.0, 93.0), Color(CounterStyle.INK, 0.3), 1.5, 0.7, 1.1)
+	if bool(_state.get("comeback_player", false)):
+		var cb := str(_state.get("comeback_text", ""))
+		if cb != "":
+			var fs_cb := CounterStyle.fit_size(f_body, cb, 132.0, 13, 10)
+			draw_string(f_body, o + Vector2(102.0, 105.0), cb, HORIZONTAL_ALIGNMENT_LEFT, -1, fs_cb, CounterStyle.RED)
 
 
 func _draw_rival(w: float) -> void:
@@ -259,6 +342,11 @@ func _draw_rival(w: float) -> void:
 	draw_set_transform(c, rot, Vector2.ONE)
 	draw_string(f_body, o + Vector2(90.0, 76.0), _t("hud.matchScore"), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, CounterStyle.INK_SOFT)
 	CounterStyle.wobble_line(self, o + Vector2(90.0, 86.0), o + Vector2(194.0, 85.0), Color(CounterStyle.INK, 0.3), 1.5, 0.7, 2.3)
+	if bool(_state.get("comeback_rival", false)):
+		var cb := str(_state.get("comeback_text", ""))
+		if cb != "":
+			var fs_cb := CounterStyle.fit_size(f_body, cb, 126.0, 13, 10)
+			draw_string(f_body, o + Vector2(90.0, 97.0), cb, HORIZONTAL_ALIGNMENT_LEFT, -1, fs_cb, CounterStyle.BLUE)
 
 
 func _draw_clock(w: float) -> void:
@@ -296,7 +384,15 @@ func _draw_order_slip(w: float) -> void:
 	_paper("paper_hud_order", c, rot)
 	var f_disp := CounterStyle.display_bold()
 	# local coords: visible slip 212x172, top-left (-106,-86)
-	draw_string(f_disp, Vector2(-84.0, -40.0), _t("hud.deliveryTarget"), HORIZONTAL_ALIGNMENT_LEFT, -1, 18, CounterStyle.BLUE)
+	var vip := bool(_state.get("vip_active", false))
+	var header := _t("hud.deliveryTarget")
+	var header_col := CounterStyle.BLUE
+	if vip:
+		header = _t("hud.vipOrder").replace("{points}", str(int(_state.get("vip_bonus", FeelConfig.VIP_BONUS_POINTS))))
+		header_col = CounterStyle.RED
+	draw_string(f_disp, Vector2(-84.0, -40.0), header, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, header_col)
+	if vip:
+		CounterStyle.wobble_line(self, Vector2(-84.0, -31.0), Vector2(26.0, -31.5), Color(CounterStyle.RED, 0.85), 2.0, 0.8, 1.2)
 	var dname := str(_state.get("delivery_name", ""))
 	var fs_name := CounterStyle.fit_size(f_disp, dname, 170.0, 26, 17)
 	draw_string(f_disp, Vector2(-84.0, -8.0), dname, HORIZONTAL_ALIGNMENT_LEFT, -1, fs_name, CounterStyle.INK)
@@ -323,7 +419,8 @@ func _draw_order_slip(w: float) -> void:
 	# handover progress brush line while handing momos over
 	var dprog := float(_state.get("delivery_progress", 0.0))
 	if dprog > 0.004:
-		CounterStyle.draw_bar(self, Vector2(-84.0, 71.0), 168.0, 5.5, dprog, CounterStyle.BLUE, Color(CounterStyle.INK, 0.14))
+		var fill_col := CounterStyle.RED if vip else CounterStyle.BLUE
+		CounterStyle.draw_bar(self, Vector2(-84.0, 71.0), 168.0, 5.5, dprog, fill_col, Color(CounterStyle.INK, 0.14))
 
 
 func _draw_prompt(w: float, h: float) -> void:
@@ -421,7 +518,7 @@ func _draw_banner(w: float, h: float) -> void:
 	if _banner_age > BANNER_LIFE - 0.22:
 		alpha = clampf((BANNER_LIFE - _banner_age) / 0.22, 0.0, 1.0)
 	var f := CounterStyle.display_bold()
-	var fs := CounterStyle.fit_size(f, _banner_text, w * 0.72, 134, 60)
+	var fs := CounterStyle.fit_size(f, _banner_text, w * 0.58, 134, 60)
 	var tw := CounterStyle.text_w(f, _banner_text, fs)
 	var c := Vector2(w * 0.5, h * 0.48 - 12.0 * clampf(_banner_age / BANNER_LIFE, 0.0, 1.0))
 	draw_set_transform(c, deg_to_rad(-4.5), Vector2(pop, pop))
@@ -431,3 +528,114 @@ func _draw_banner(w: float, h: float) -> void:
 	draw_string_outline(f, base, _banner_text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, outer, Color(CounterStyle.CREAM_LIGHT, alpha))
 	draw_string_outline(f, base, _banner_text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, inner, Color(CounterStyle.INK, alpha))
 	draw_string(f, base, _banner_text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(CounterStyle.RED, alpha))
+
+
+func _draw_tutorial_skip() -> void:
+	if not bool(_state.get("tutorial_active", false)):
+		return
+	var label := str(_state.get("tutorial_skip", ""))
+	if label == "":
+		return
+	var c := _skip_pos()
+	var hovered := _hover_skip and not _pressed_skip
+	if hovered:
+		c.y -= 1.5
+	elif _pressed_skip:
+		c.y += 1.0
+	var rot := deg_to_rad(SKIP_ROT_DEG + (1.2 if hovered else (-0.8 if _pressed_skip else 0.0)))
+	var ts := CounterStyle.tex_size("paper_hud_pause")
+	var paper_scale := Vector2(1.36, 1.04)
+	draw_set_transform(c, rot, paper_scale)
+	draw_texture_rect(CounterStyle.tex("paper_hud_pause"), Rect2(-ts * 0.5, ts), false)
+	draw_set_transform(c, rot, Vector2.ONE)
+	var f := CounterStyle.body_bold()
+	var fs := 16
+	var col := CounterStyle.BLUE if hovered else (CounterStyle.RED if _pressed_skip else CounterStyle.INK)
+	CounterStyle.draw_text_centered(self, f, label, Vector2(0.0, -1.0), fs, col)
+	var tw := CounterStyle.text_w(f, label, fs)
+	CounterStyle.wobble_line(self, Vector2(-tw * 0.5, 11.0), Vector2(tw * 0.5, 10.4), Color(col, 0.75), 1.7, 0.7, 1.3)
+
+
+func _draw_tip_warning(w: float, h: float) -> void:
+	var tw := clampf(float(_state.get("tip_warning", 0.0)), 0.0, 1.0)
+	if tw <= 0.001:
+		return
+	var pulse := 0.5 + 0.5 * sin(_edge_time * FeelConfig.TIP_EDGE_PULSE_SPEED)
+	var alpha := tw * lerpf(0.45, 1.0, pulse)
+	var col := Color(CounterStyle.RED, alpha)
+	var stroke := 4.5 + pulse * 2.5
+	var inset := 8.0
+	CounterStyle.wobble_line(self, Vector2(inset + 36.0, inset), Vector2(w - inset - 36.0, inset), col, stroke, 1.4, 0.2)
+	CounterStyle.wobble_line(self, Vector2(w - inset, inset + 36.0), Vector2(w - inset, h - inset - 36.0), col, stroke, 1.4, 1.1)
+	CounterStyle.wobble_line(self, Vector2(w - inset - 36.0, h - inset), Vector2(inset + 36.0, h - inset), col, stroke, 1.4, 2.0)
+	CounterStyle.wobble_line(self, Vector2(inset, h - inset - 36.0), Vector2(inset, inset + 36.0), col, stroke, 1.4, 3.0)
+	# hand-drawn corner slashes
+	for corner in [
+		Vector2(inset, inset),
+		Vector2(w - inset, inset),
+		Vector2(w - inset, h - inset),
+		Vector2(inset, h - inset),
+	]:
+		var cx: float = corner.x
+		var cy: float = corner.y
+		var sx := 1.0 if cx < w * 0.5 else -1.0
+		var sy := 1.0 if cy < h * 0.5 else -1.0
+		draw_line(Vector2(cx + sx * 8.0, cy + sy * 8.0), Vector2(cx + sx * 30.0, cy + sy * 30.0), col, stroke, true)
+
+	# Small taped edge tag on the left, like a warning slip stuck to the counter.
+	draw_set_transform(Vector2(52.0, h * 0.57), -PI * 0.5, Vector2.ONE)
+	var tex := CounterStyle.tex("paper_tag")
+	var ts := CounterStyle.tex_size("paper_tag")
+	if tex != null:
+		draw_texture_rect(tex, Rect2(-ts * 0.5, ts), false)
+	var f := CounterStyle.display_bold()
+	var label := _t("hud.tipWarning")
+	var fs := CounterStyle.fit_size(f, label, 128.0, 18, 11)
+	CounterStyle.draw_text_centered(self, f, label, Vector2(0.0, -1.0), fs, CounterStyle.RED)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+func _draw_float_texts(w: float) -> void:
+	if _float_texts.is_empty():
+		return
+	var f := CounterStyle.display_bold()
+	for entry in _float_texts:
+		var age := float(entry.get("age", 0.0))
+		var t := clampf(age / maxf(FeelConfig.FLOAT_TEXT_LIFE, 0.01), 0.0, 1.0)
+		if t >= 1.0:
+			continue
+		var text := str(entry.get("text", ""))
+		if text == "":
+			continue
+		var anchor := str(entry.get("anchor", "player"))
+		# Keep floats in the open sky band beside each rider's slip so they do
+		# not land on the comeback line, the order slip or the top toast.
+		var base := Vector2(HUD_MARGIN + 338.0, 112.0)
+		if anchor == "rival":
+			base = Vector2(w - HUD_MARGIN - 338.0, 112.0)
+		var ease_t := 1.0 - pow(1.0 - t, 2.2)
+		var pos := base + Vector2(
+			float(entry.get("drift", 0.0)) * ease_t,
+			-FeelConfig.FLOAT_TEXT_RISE * ease_t
+		)
+		var sc := 1.0
+		if age < FeelConfig.FLOAT_TEXT_POP_TIME:
+			var k := clampf(age / maxf(FeelConfig.FLOAT_TEXT_POP_TIME, 0.001), 0.0, 1.0)
+			sc = lerpf(FeelConfig.FLOAT_TEXT_POP_SCALE, 1.0, 1.0 - pow(1.0 - k, 3.0))
+		var alpha := 1.0
+		if t > 0.72:
+			alpha = clampf((1.0 - t) / 0.28, 0.0, 1.0)
+		var fs := CounterStyle.fit_size(f, text, 168.0, FeelConfig.FLOAT_TEXT_FONT_SIZE, 18)
+		var text_w := CounterStyle.text_w(f, text, fs)
+		var asc := f.get_ascent(fs)
+		var desc := f.get_descent(fs)
+		var origin := Vector2(-text_w * 0.5, (asc - desc) * 0.5)
+		var color_name := str(entry.get("color", "red"))
+		var fill := CounterStyle.RED if color_name == "red" else CounterStyle.BLUE
+		if color_name == "ink":
+			fill = CounterStyle.INK
+		draw_set_transform(pos, deg_to_rad(-2.5), Vector2(sc, sc))
+		draw_string_outline(f, origin, text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, FeelConfig.FLOAT_TEXT_OUTLINE_OUTER, Color(CounterStyle.CREAM_LIGHT, alpha))
+		draw_string_outline(f, origin, text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, FeelConfig.FLOAT_TEXT_OUTLINE_INNER, Color(CounterStyle.INK, alpha))
+		draw_string(f, origin, text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(fill.r, fill.g, fill.b, alpha))
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)

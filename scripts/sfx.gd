@@ -108,6 +108,8 @@ func _build_streams() -> void:
 	_streams["throw"] = _make_wav(_whoosh_samples(0.24, 1600.0, 0.45))
 	_streams["hit"] = _make_wav(_hit_samples())
 	_streams["crash"] = _make_wav(_hit_samples(1.25))
+	_streams["creak"] = _make_wav(_creak_samples())
+	_streams["vip"] = _make_wav(_arpeggio_samples([659.25, 880.0, 1174.66, 1567.98], 0.075, 0.5))
 	_streams["delivery"] = _make_wav(_arpeggio_samples([523.25, 659.25, 783.99, 1046.5], 0.085, 0.5))
 	_streams["restock"] = _make_wav(_arpeggio_samples([392.0, 523.25], 0.10, 0.42))
 	_streams["blip"] = _make_wav(_arpeggio_samples([659.25], 0.10, 0.45))
@@ -177,6 +179,30 @@ func _hit_samples(pitch_mul: float = 1.0) -> PackedFloat32Array:
 		lp += 0.35 * (rng.randf_range(-1.0, 1.0) - lp)
 		var crunch := lp * exp(-k * 14.0) * 0.8
 		out[i] = (thump * 0.72 + crunch * 0.5) * 0.85
+	return out
+
+
+func _creak_samples() -> PackedFloat32Array:
+	# Wooden steamer carrier creak: rattling low squeak with a noisy edge.
+	var dur := 0.42
+	var n := int(RATE * dur)
+	var out := PackedFloat32Array()
+	out.resize(n)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7721
+	var lp := 0.0
+	for i in range(n):
+		var t := float(i) / float(RATE)
+		var k := t / dur
+		var wobble := sin(TAU * 17.0 * t) * 0.5 + 0.5
+		var f := lerpf(145.0, 205.0, k) + wobble * 24.0
+		var ph := fmod(TAU * f * t, TAU)
+		var tone := sin(ph) * 0.55 + sin(ph * 2.0) * 0.18
+		lp += 0.22 * (rng.randf_range(-1.0, 1.0) - lp)
+		var grit := lp * 0.55
+		var env := sin(clampf(k, 0.0, 1.0) * PI)
+		var rattle := 0.65 + 0.35 * sin(TAU * 24.0 * t)
+		out[i] = (tone * rattle + grit) * env * 0.7
 	return out
 
 

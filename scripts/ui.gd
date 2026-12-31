@@ -13,6 +13,9 @@ signal menu_pressed
 signal play_again_pressed
 signal pause_pressed
 signal sound_toggled(enabled: bool)
+signal shake_toggled(enabled: bool)
+signal tutorial_requested
+signal tutorial_skip_pressed
 signal settings_closed
 
 const BUNDLE_PATH := "res://data/hinglish.json"
@@ -30,6 +33,7 @@ var _screen := "menu"
 var _settings_open := false
 var _difficulty := "normal"
 var _sound_enabled := true
+var _shake_enabled := true
 
 
 func _ready() -> void:
@@ -69,6 +73,7 @@ func _build() -> void:
 	_hud.visible = false
 	_root.add_child(_hud)
 	_hud.pause_pressed.connect(func() -> void: pause_pressed.emit())
+	_hud.tutorial_skip_pressed.connect(func() -> void: tutorial_skip_pressed.emit())
 
 	# --- Pause (taped shop notice) ---
 	_pause = CounterPause.new()
@@ -101,7 +106,9 @@ func _build() -> void:
 	_root.add_child(_settings)
 	_settings.closed.connect(hide_settings)
 	_settings.sound_changed.connect(_on_sound_requested)
+	_settings.shake_changed.connect(_on_shake_requested)
 	_settings.difficulty_selected.connect(_on_difficulty_requested)
+	_settings.tutorial_requested.connect(_on_tutorial_requested)
 
 	_apply_screen()
 
@@ -129,7 +136,7 @@ func show_menu(meta: Dictionary = {}) -> void:
 	_screen = "menu"
 	_settings_open = false
 	_menu.show_menu({"difficulty": _difficulty})
-	_settings.set_state(_sound_enabled, _difficulty)
+	_settings.set_state(_sound_enabled, _difficulty, _shake_enabled)
 	_apply_screen()
 
 
@@ -159,7 +166,9 @@ func show_settings(meta: Dictionary = {}) -> void:
 		_sound_enabled = bool(meta["sound_enabled"])
 	if meta.has("difficulty") and DIFFS.has(str(meta["difficulty"])):
 		_difficulty = str(meta["difficulty"])
-	_settings.set_state(_sound_enabled, _difficulty)
+	if meta.has("shake_enabled"):
+		_shake_enabled = bool(meta["shake_enabled"])
+	_settings.set_state(_sound_enabled, _difficulty, _shake_enabled)
 	_settings_open = true
 	_settings.open()
 	_apply_screen()
@@ -183,19 +192,29 @@ func set_difficulty(diff: String) -> void:
 		return
 	_difficulty = diff
 	_menu.set_difficulty(diff)
-	_settings.set_state(_sound_enabled, _difficulty)
+	_settings.set_state(_sound_enabled, _difficulty, _shake_enabled)
 
 
-func set_settings(sound_enabled: bool, difficulty: String) -> void:
+func set_settings(sound_enabled: bool, difficulty: String, shake_enabled: bool = true) -> void:
 	_sound_enabled = sound_enabled
+	_shake_enabled = shake_enabled
 	if DIFFS.has(difficulty):
 		_difficulty = difficulty
 	_menu.set_difficulty(_difficulty)
-	_settings.set_state(_sound_enabled, _difficulty)
+	_settings.set_state(_sound_enabled, _difficulty, _shake_enabled)
+
+
+func set_shake_enabled(enabled: bool) -> void:
+	_shake_enabled = enabled
+	_settings.set_state(_sound_enabled, _difficulty, _shake_enabled)
 
 
 func get_settings() -> Dictionary:
-	return {"sound_enabled": _sound_enabled, "difficulty": _difficulty}
+	return {
+		"sound_enabled": _sound_enabled,
+		"difficulty": _difficulty,
+		"shake_enabled": _shake_enabled,
+	}
 
 
 func update_hud(state: Dictionary) -> void:
@@ -213,6 +232,13 @@ func show_banner(text: String) -> void:
 		_hud.show_banner(text)
 
 
+## Floating feedback near a rider's HUD slip. `anchor`: "player" or "rival";
+## `color`: "red", "blue" or "ink".
+func spawn_float_text(text: String, anchor: String, color: String = "red") -> void:
+	if _hud != null:
+		_hud.spawn_float_text(text, anchor, color)
+
+
 # ---------------------------------------------------------------------------
 # Screen signal plumbing
 # ---------------------------------------------------------------------------
@@ -222,14 +248,24 @@ func _on_difficulty_requested(diff: String) -> void:
 		return
 	_difficulty = diff
 	_menu.set_difficulty(diff)
-	_settings.set_state(_sound_enabled, _difficulty)
+	_settings.set_state(_sound_enabled, _difficulty, _shake_enabled)
 	difficulty_selected.emit(diff)
 
 
 func _on_sound_requested(enabled: bool) -> void:
 	_sound_enabled = enabled
-	_settings.set_state(_sound_enabled, _difficulty)
+	_settings.set_state(_sound_enabled, _difficulty, _shake_enabled)
 	sound_toggled.emit(enabled)
+
+
+func _on_shake_requested(enabled: bool) -> void:
+	_shake_enabled = enabled
+	_settings.set_state(_sound_enabled, _difficulty, _shake_enabled)
+	shake_toggled.emit(enabled)
+
+
+func _on_tutorial_requested() -> void:
+	tutorial_requested.emit()
 
 
 func _open_settings() -> void:

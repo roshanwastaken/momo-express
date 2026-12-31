@@ -148,6 +148,12 @@ var _throttle: float = 0.0
 var _steer: float = 0.0
 var _brake: bool = false
 
+var _mistake_timer: float = 0.0
+var _mistake_left: float = 0.0
+var _mistake_steer: float = 0.0
+var _mistake_whiff: bool = false
+var _teleport_blocked_count: int = 0
+
 
 func configure(self_scooter: Scooter, opponent_scooter: Scooter, graph: WaypointGraph) -> void:
 	_self = self_scooter
@@ -192,6 +198,11 @@ func reset() -> void:
 	_kick_timer = kick_start_delay
 	_throw_timer = throw_start_delay
 	_horn_timer = horn_start_delay
+	_mistake_timer = _next_mistake_interval()
+	_mistake_left = 0.0
+	_mistake_steer = 0.0
+	_mistake_whiff = false
+	_teleport_blocked_count = 0
 	_apply_inputs()
 
 
@@ -233,6 +244,17 @@ func think(dt: float, ctx: Dictionary) -> void:
 	_throw_timer = maxf(0.0, _throw_timer - dt)
 	_horn_timer = maxf(0.0, _horn_timer - dt)
 
+	# Fair-play mistakes: short, occasional steering wobble / lift-off and
+	# the odd whiffed kick. Paused while reversing out of a stuck spot.
+	if _mistake_left > 0.0:
+		_mistake_left = maxf(_mistake_left - dt, 0.0)
+		if _mistake_left <= 0.0:
+			_mistake_whiff = false
+	elif state != "recover":
+		_mistake_timer = maxf(_mistake_timer - dt, 0.0)
+		if _mistake_timer <= 0.0:
+			_begin_mistake()
+
 	var pos := _self_pos()
 	var yaw := _self.rotation.y
 	var shop := Vector2(MapData.RESTOCK_POS.x, MapData.RESTOCK_POS.z)
@@ -249,7 +271,23 @@ func think(dt: float, ctx: Dictionary) -> void:
 		if _recover_timer <= 0.0:
 			var still_stuck := absf(_self.ground_speed) < 0.7
 			if still_stuck or _recover_count >= 3:
-				_teleport_to_waypoint()
+				if _teleport_to_waypoint():
+					return
+				# The teleport would be visible to the player: keep reversing
+				# and swing the bars the other way, retrying with a longer beat.
+				_teleport_blocked_count += 1
+				var retry_delay := minf(
+					FeelConfig.AI_RECOVER_RETRY_TIME + FeelConfig.AI_RECOVER_RETRY_GROWTH * float(_teleport_blocked_count - 1),
+					FeelConfig.AI_RECOVER_RETRY_MAX
+				)
+				_recover_timer = retry_delay
+				_recover_steer = -_recover_steer
+				_stuck_timer = 0.0
+				state = "recover"
+				_throttle = -1.0
+				_brake = false
+				_steer = _recover_steer
+				_apply_inputs()
 				return
 			state = "restock" if needs_restock else "deliver"
 			_stuck_timer = 0.0
@@ -358,6 +396,12 @@ func think(dt: float, ctx: Dictionary) -> void:
 		else:
 			new_throttle = minf(cap, 0.14)
 
+	# Fair-play mistake: wobble the steering and lift off the throttle a bit.
+	if _mistake_left > 0.0 and not in_restock_hold and not in_delivery_hold:
+		desired_steer = clampf(desired_steer + _mistake_steer, -1.0, 1.0)
+		if new_throttle > 0.0:
+			new_throttle *= 1.0 - FeelConfig.AI_MISTAKE_THROTTLE_CUT
+
 	# Combat decisions: opportunistic, timer-gated by difficulty.
 	if opp_dist > 0.01 and not in_restock_hold and not in_delivery_hold:
 		var fwd := _forward()
@@ -366,6 +410,19 @@ func think(dt: float, ctx: Dictionary) -> void:
 		var uz := opp_delta.y / opp_dist
 		var f_dot := fwd.x * ux + fwd.y * uz
 		var l_dot := left.x * ux + left.y * uz
+
+		# Occasional deliberate whiff: swing the boot out on the empty side.
+		if (
+			_mistake_left > 0.0
+			and _mistake_whiff
+			and _kick_timer <= 0.0
+			and kick_ready
+			and opp_dist <= kick_range * kick_reach_factor
+			and f_dot * opp_dist <= kick_forward_reach
+		):
+			press("kick_right" if l_dot >= 0.0 else "kick_left")
+			_kick_timer = kick_every * (0.75 + randf() * 0.5)
+			_mistake_whiff = false
 
 		# Kick on either side when close enough and facing the victim.
 		if (
@@ -439,6 +496,52 @@ func think(dt: float, ctx: Dictionary) -> void:
 		_recover_steer = -1.0 if randf() < 0.5 else 1.0
 		state = "recover"
 		press("horn")
+
+
+# ---------------------------------------------------------------------------
+# Fair-play mistakes & guarded teleport
+# ---------------------------------------------------------------------------
+
+func _next_mistake_interval() -> float:
+	var span: Vector2 = FeelConfig.AI_MISTAKE_INTERVAL.get(difficulty, Vector2(3.8, 7.2))
+	return randf_range(span.x, span.y)
+
+
+func _begin_mistake() -> void:
+	_mistake_timer = _next_mistake_interval()
+	var dur_span: Vector2 = FeelConfig.AI_MISTAKE_DURATION.get(difficulty, Vector2(0.35, 0.65))
+	_mistake_left = randf_range(dur_span.x, dur_span.y)
+	var bias: float = float(FeelConfig.AI_MISTAKE_STEER_BIAS.get(difficulty, 0.24))
+	_mistake_steer = bias * (1.0 if randf() < 0.5 else -1.0)
+	var chance: float = float(FeelConfig.AI_MISTAKE_WHIFF_CHANCE.get(difficulty, 0.25))
+	_mistake_whiff = randf() < chance
+
+
+func _is_in_player_view(world_pos: Vector3) -> bool:
+	if not is_inside_tree():
+		if _opponent == null:
+			return false
+		return world_pos.distance_to(_opponent.global_position) < FeelConfig.AI_TELEPORT_HIDDEN_RADIUS
+	var vp := get_viewport()
+	if vp != null:
+		var cam := vp.get_camera_3d()
+		if cam != null:
+			if cam.is_position_behind(world_pos) or not cam.is_position_in_frustum(world_pos):
+				return false
+			var vp_size := vp.get_visible_rect().size
+			if vp_size.x > 0.0 and vp_size.y > 0.0:
+				var screen := cam.unproject_position(world_pos)
+				var margin := FeelConfig.AI_TELEPORT_SCREEN_MARGIN
+				return (
+					screen.x >= -margin
+					and screen.y >= -margin
+					and screen.x <= vp_size.x + margin
+					and screen.y <= vp_size.y + margin
+				)
+			return true
+	if _opponent == null:
+		return false
+	return world_pos.distance_to(_opponent.global_position) < FeelConfig.AI_TELEPORT_HIDDEN_RADIUS
 
 
 # ---------------------------------------------------------------------------
@@ -535,10 +638,17 @@ func _next_waypoint_target() -> Vector2:
 	return _goal
 
 
-func _teleport_to_waypoint() -> void:
+## Teleport the rival out of a permanent stuck spot on the next waypoint.
+## Returns false when either end of the jump would be visible on the player's
+## screen (or too close); the caller then keeps reversing instead.
+func _teleport_to_waypoint() -> bool:
 	var pos := _self_pos()
 	var key := _graph.nearest_key(pos)
 	var wp: Vector2 = _graph.pos(key)
+	var from_world := _self.global_position + Vector3(0.0, 0.6, 0.0)
+	var to_world := Vector3(wp.x, 0.6, wp.y)
+	if _is_in_player_view(from_world) or _is_in_player_view(to_world):
+		return false
 	# Face toward the next route node (or goal) so it doesn't immediately re-stick.
 	var target := _goal
 	if _path_index < _path.size() and _graph.nodes.has(str(_path[_path_index])):
@@ -549,9 +659,11 @@ func _teleport_to_waypoint() -> void:
 	_stuck_timer = 0.0
 	_recover_timer = 0.0
 	_replan_timer = 0.0
+	_teleport_blocked_count = 0
 	state = "restock" if (_self.steamer_count == 0 or _self.steamer_count <= restock_at) else "deliver"
 	pending_actions.clear()
 	_throttle = 0.0
 	_steer = 0.0
 	_brake = false
 	_apply_inputs()
+	return true

@@ -8,7 +8,9 @@ var game: Game
 var fails := 0
 var closed_count := 0
 var sound_events: Array[bool] = []
+var shake_events: Array[bool] = []
 var diff_events: Array[String] = []
+var tutorial_events := 0
 
 
 func _initialize() -> void:
@@ -117,7 +119,13 @@ func _run() -> void:
 	root.add_child(game)
 	game.ui.settings_closed.connect(func() -> void: closed_count += 1)
 	game.ui.sound_toggled.connect(func(v: bool) -> void: sound_events.append(v))
+	game.ui.shake_toggled.connect(func(v: bool) -> void: shake_events.append(v))
 	game.ui.difficulty_selected.connect(func(d: String) -> void: diff_events.append(d))
+	game.ui.tutorial_requested.connect(func() -> void: tutorial_events += 1)
+	# Keep UI tests independent of any prefs left by earlier runs; the tutorial
+	# itself is tested explicitly below and in test_match_rules.
+	game.debug_clear_tutorial_prefs()
+	game.debug_set_tutorial_seen(true)
 	await process_frame
 	await frames(2)
 
@@ -125,6 +133,7 @@ func _run() -> void:
 	check(game.state == Game.State.MENU, "starts in MENU")
 	check(game.ui._menu.visible and not game.ui._hud.visible and not game.ui._pause.visible and not game.ui._result.visible and not game.ui._settings.visible, "only menu visible at boot")
 	check(game.difficulty == "normal" and game.sfx.is_enabled(), "default settings normal + sound on")
+	check(bool(game.ui.get_settings().get("shake_enabled", false)) and game.camera.shake_enabled, "default settings screen shake on")
 
 	# --- Menu mouse: settings slip, overlay controls ---
 	await _mouse_click(_menu_point(CounterMenu.SETTINGS_CENTER))
@@ -136,6 +145,13 @@ func _run() -> void:
 	check(sound_events.size() == 1 and sound_events[0] == false, "sound_toggled emitted once with false")
 	await _mouse_click(_settings_point(CounterSettings.SOUND_ON_POS))
 	check(game.sfx.is_enabled() and game.sound_enabled, "settings On click restores sound")
+	await _mouse_click(_settings_point(CounterSettings.SHAKE_OFF_POS))
+	check(not game.shake_enabled and not game.camera.shake_enabled, "settings shake Off updates game + camera")
+	check(not game.ui.get_settings()["shake_enabled"], "settings state records shake off")
+	check(shake_events.size() == 1 and shake_events[0] == false, "shake_toggled emitted once with false")
+	await _mouse_click(_settings_point(CounterSettings.SHAKE_ON_POS))
+	check(game.shake_enabled and game.camera.shake_enabled, "settings shake On restores shake")
+	check(bool(game.ui.get_settings()["shake_enabled"]) and shake_events.size() == 2 and shake_events[1] == true, "shake_toggled emitted true")
 	await _mouse_click(_settings_point(Vector2(CounterSettings.DIFF_X[2], CounterSettings.DIFF_Y)))
 	check(game.difficulty == "hard" and game.ai.difficulty == "hard", "settings Mushkil click sets hard difficulty")
 	check(game.ui._settings._difficulty == "hard" and game.ui._menu._difficulty == "hard", "settings + menu reflect hard difficulty")
@@ -152,17 +168,49 @@ func _run() -> void:
 	await _key(KEY_LEFT)
 	check(game.sfx.is_enabled(), "settings Left on sound row turns sound on")
 	await _key(KEY_DOWN)
-	check(game.ui._settings._focus_row == 1, "settings Down moves focus to difficulty")
+	check(game.ui._settings._focus_row == 1, "settings Down moves focus to screen shake")
+	await _key(KEY_RIGHT)
+	check(not game.shake_enabled and not game.camera.shake_enabled, "settings Right on shake row turns shake off")
+	await _key(KEY_LEFT)
+	check(game.shake_enabled and game.camera.shake_enabled, "settings Left on shake row turns shake back on")
+	await _key(KEY_DOWN)
+	check(game.ui._settings._focus_row == 2, "settings Down moves focus to difficulty")
 	await _key(KEY_RIGHT)
 	check(game.difficulty == "easy", "settings Right cycles hard -> easy")
 	await _key(KEY_LEFT)
 	check(game.difficulty == "hard", "settings Left cycles easy -> hard")
 	await _key(KEY_DOWN)
+	check(game.ui._settings._focus_row == 3, "settings Down moves focus to replay tutorial")
+	await _key(KEY_DOWN)
+	check(game.ui._settings._focus_row == 4, "settings Down moves focus to Ho gaya")
 	await _key(KEY_ENTER)
 	check(not game.ui.is_settings_open() and closed_count == 2, "Enter on focused Ho gaya closes settings")
 	await _key(KEY_S)
 	await _key(KEY_ESCAPE)
 	check(not game.ui.is_settings_open() and closed_count == 3, "Esc closes settings")
+
+	# --- Replay tutorial from settings ---
+	await _key(KEY_S)
+	check(game.ui.is_settings_open(), "settings opened for tutorial replay")
+	await _mouse_click(_settings_point(CounterSettings.TUTORIAL_POS))
+	await frames(2)
+	check(not game.ui.is_settings_open() and closed_count == 4, "tutorial button closes settings")
+	check(tutorial_events == 1, "tutorial_requested emitted once")
+	check(game.state == Game.State.PLAYING and game.is_tutorial_active(), "tutorial button starts match with tutorial active")
+	check(game.get_tutorial_step_id() == "drive", "tutorial starts on drive step")
+	check(str(game.ui._hud._state.get("prompt", "")) == game.ui_text("tutorial.drive"), "HUD prompt shows tutorial drive line")
+	check(bool(game.ui._hud._state.get("tutorial_active", false)) and str(game.ui._hud._state.get("tutorial_skip", "")) != "", "HUD exposes tutorial skip notice")
+	game.debug_set_ai_paused(true)
+	await frames(2)
+	var hud_skip_pos: Vector2 = game.ui._hud.position + game.ui._hud._skip_pos()
+	await _mouse_click(hud_skip_pos)
+	await frames(2)
+	check(not game.is_tutorial_active(), "HUD skip tag ends the tutorial")
+	check(game.state == Game.State.PLAYING, "skipping tutorial keeps the match running")
+	check(not bool(game.ui._hud._state.get("tutorial_active", true)), "HUD clears tutorial state after skip")
+	game.go_to_menu()
+	await frames(2)
+	check(game.state == Game.State.MENU and game.ui._screen == "menu", "menu restored after tutorial replay test")
 
 	# --- Menu difficulty keyboard + mouse ---
 	await _key(KEY_LEFT)
@@ -250,6 +298,10 @@ func _run() -> void:
 	await _mouse_click(_settings_point(CounterSettings.SOUND_ON_POS))
 	check(game.sfx.is_enabled(), "sound can be restored from pause settings")
 	check(game.state == Game.State.PAUSED, "toggling sound does not unpause match")
+	await _mouse_click(_settings_point(CounterSettings.SHAKE_OFF_POS))
+	check(not game.camera.shake_enabled and game.state == Game.State.PAUSED, "shake can be disabled from pause settings")
+	await _mouse_click(_settings_point(CounterSettings.SHAKE_ON_POS))
+	check(game.camera.shake_enabled, "shake can be restored from pause settings")
 	await _mouse_click(_settings_point(CounterSettings.DONE_POS))
 	check(not game.ui.is_settings_open() and game.state == Game.State.PAUSED, "Done closes pause settings still paused")
 
@@ -281,5 +333,6 @@ func _run() -> void:
 	await _mouse_click(_result_point(CounterResult.AGAIN_POS))
 	check(game.state == Game.State.PLAYING and game.time_left > 119.0, "result Phir khelo click restarts match")
 
+	game.debug_clear_tutorial_prefs()
 	print("[ui] done, failures=", fails)
 	quit(0 if fails == 0 else 1)

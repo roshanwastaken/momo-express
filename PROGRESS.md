@@ -151,6 +151,37 @@ Repo docs: `README.md` (overview, controls, setup, tests), `CONTRIBUTING.md`,
   passes; `test_match_rules.gd` 59/59 PASS; `test_full_match.gd` failures=0.
   Real hand playtest of the full window is still pending.
 
+### Player experience pass — hit feel, tutorial, comeback/VIP, fair AI
+- Hit feedback (`scripts/feel_fx.gd`, `scripts/game.gd`, `scripts/counter_hud.gd`):
+  weighted hit-stop and camera shake (`FeelConfig.HIT_*`), stronger/different wobble on
+  big vs small hits, pooled world-space dust puffs and flying momo meshes on hits and
+  crashes, plus HUD floating text (`-N momo` beside the victim's slip, `+points` beside
+  the attacker / player delivery).
+- Tip warning (`scripts/vehicle_visual.gd`, `scripts/scooter.gd`, `scripts/sfx.gd`):
+  before hit/crash steamer loss the top steamer stays visible for `TIP_WARN_SECONDS`
+  while the carrier leans, a shell pulses and a procedural `creak` plays; the HUD shows
+  a pulsing red edge frame and a "Stack hil raha hai!" tag for the player's own stack.
+- First-delivery tutorial: five 6 s steps (drive, restock, deliver, kick, throw) with
+  early advance after `TUTORIAL_MIN_STEP_SECONDS` when the action is done, `X` / HUD
+  `X · chhodo` slip to skip, seen flag persisted in `user://momo_prefs.cfg`. Settings
+  gained a "Tutorial dobara" row that starts a fresh match with the tutorial forced.
+- Comeback & VIP (`scripts/game.gd`, `scripts/sfx.gd`): the trailing rider's next
+  delivery earns +2 bonus (re-arms after catching up and trailing again); the final
+  30 s turns the beacon gold, plays a `vip` chime, shows a banner and pays +5 on
+  delivery. HUD shows a "Comeback +N" line and "VIP order · +N" order slip.
+- Fair AI (`scripts/ai_driver.gd`): difficulty-scaled steering wobble, throttle
+  lift-off and occasional whiffed kick; stuck rescue teleports only when both ends are
+  off the player's screen and not too close, otherwise the AI keeps reversing and
+  retries with a growing delay.
+- Settings & receipt: 5-row settings overlay (sound, screen shake, difficulty, replay
+  tutorial, Ho gaya) using new `assets/ui/paper_settings.png`; camera shake switch wired
+  through `FollowCamera.set_shake_enabled()`. Result receipt lists 6 stat rows including
+  "Gire momos" (steamers_lost). 35 UI PNGs total.
+- Verified: `test_match_rules.gd` 112/112 PASS, `test_ui_controls.gd` 86/86 PASS,
+  `test_full_match.gd` 3 full matches failures=0, `test_smoke_match.gd` passes. Rendered
+  frames inspected for tutorial (+ skip slip), tip-warning edge frame, comeback/VIP
+  HUD, floating hit text, 5-row settings and 6-row receipt.
+
 ## Next — camera angles, gameplay feel and visual effects
 
 User direction (2026-12-30): after the UI, focus on camera angles, the gameplay

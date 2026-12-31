@@ -27,6 +27,8 @@ func _run() -> void:
 	game = scene.instantiate() as Game
 	root.add_child(game)
 	await process_frame
+	game.debug_clear_tutorial_prefs()
+	game.debug_set_tutorial_seen(true)
 	check(game.state == Game.State.MENU, "starts in MENU")
 	game.delivery_rotate_seconds = 9999.0
 
@@ -199,12 +201,19 @@ func _run() -> void:
 	check(is_equal_approx(game.rival.speed_scale, 1.0), "hard difficulty speed_scale applied")
 	game.player_state.stats["score"] = 7
 	game.rival_state.stats["score"] = 3
+	game.player_state.stats["steamers_lost"] = 2
+	game.rival_state.stats["steamers_lost"] = 1
 	game.debug_advance_clock(500.0)
 	check(game.state == Game.State.RESULT, "clock expiry finishes the match")
 	var res := game.get_last_result()
 	check(str(res.get("outcome", "")) == "win", "higher player score => win")
 	check(int(res.get("player_score", -1)) == 7 and int(res.get("rival_score", -1)) == 3, "result carries both scores")
 	check((res.get("player", {}) as Dictionary).size() >= 6, "result carries player stats")
+	check(
+		int((res.get("player", {}) as Dictionary).get("steamers_lost", -1)) == 2
+		and int((res.get("rival", {}) as Dictionary).get("steamers_lost", -1)) == 1,
+		"result carries momos dropped for both riders"
+	)
 	# Draw / lose outcomes
 	await fresh_match()
 	game.player_state.stats["score"] = 4
@@ -230,6 +239,204 @@ func _run() -> void:
 	check(game.state == Game.State.PLAYING and game.time_left > 119.0, "start_match from result resets the match")
 	check(int(game.player_state.stats["score"]) == 0 and int(game.rival_state.stats["score"]) == 0, "restart resets stats")
 	check(game.get_active_projectile_count() == 0, "restart clears projectiles")
+
+
+	# --- Hit feedback: wobble, dust, flying momo, tip warning, float text ---
+	await fresh_match()
+	check(game.sfx._streams.has("creak") and game.sfx._streams.has("vip"), "creak and VIP sound streams synthesized")
+	game.debug_place_rider(true, ppos, 0.0)
+	game.debug_place_rider(false, ppos + Vector2(-1.7, 0.0), 0.0)
+	await frames(2)
+	game.debug_press_player_action("kick_left")
+	await frames(2)
+	check(game.rival.is_tip_warning(), "losing a steamer starts the tip warning")
+	check(
+		game.rival._visual.get_shown_steamer_count() == 5 and game.rival.steamer_count == 4,
+		"warned top steamer stays visible until the tip warning ends"
+	)
+	check(game._feel_fx.active_dust_count() > 0, "hit spawns dust puffs")
+	check(game._feel_fx.active_momo_count() >= 1, "hit spawns a flying momo mesh")
+	var saw_lost := false
+	var saw_plus := false
+	for ft in game.ui._hud._float_texts:
+		if str(ft.get("text", "")) == "-1 momo" and str(ft.get("anchor", "")) == "rival":
+			saw_lost = true
+		if str(ft.get("text", "")) == "+1" and str(ft.get("anchor", "")) == "player":
+			saw_plus = true
+	check(saw_lost and saw_plus, "hit shows -1 momo on victim slip and +1 on attacker slip")
+	await frames(40)
+	check(not game.rival.is_tip_warning(), "tip warning clears after its window")
+	check(game.rival._visual.get_shown_steamer_count() == 4, "steamer stack visually drops after the warning")
+	# Player as victim: HUD edge warning appears.
+	await fresh_match()
+	game.debug_place_rider(true, ppos, 0.0)
+	await frames(1)
+	game._apply_hit(game.rival_state, game.player_state, 1.0, 0.0, 5.0, "kick")
+	check(game.player.is_tip_warning(), "player scooter plays tip warning before a steamer drops")
+	check(float(game.build_hud_state().get("tip_warning", 0.0)) > 0.0, "HUD exposes the player tip warning edge cue")
+
+	# --- Screen shake setting ---
+	game._on_ui_shake_toggled(false)
+	check(not game.shake_enabled and not game.camera.shake_enabled, "shake setting disables game + camera shake")
+	var shake_before: float = game.camera._shake
+	game.camera.add_shake(0.8)
+	check(is_equal_approx(game.camera._shake, shake_before), "camera ignores add_shake while shake is off")
+	game._on_ui_shake_toggled(true)
+	game.camera.add_shake(0.8)
+	check(game.camera._shake > 0.0, "camera shakes again after enabling the setting")
+
+	# --- Comeback bonus ---
+	await fresh_match()
+	game.debug_force_delivery(0)
+	game.player_state.stats["score"] = 0
+	game.rival_state.stats["score"] = 10
+	game._update_comeback_ready()
+	check(game.is_comeback_ready(true) and not game.is_comeback_ready(false), "trailing player gets comeback ready")
+	var cb_hud := game.build_hud_state()
+	check(bool(cb_hud.get("comeback_player", false)) and str(cb_hud.get("comeback_text", "")) != "", "HUD shows comeback notice for trailing player")
+	var ctp: Vector3 = game.current_delivery()["pos"]
+	game.debug_place_rider(true, Vector2(ctp.x, ctp.z), 0.0)
+	await frames(55)
+	check(int(game.player_state.stats["deliveries"]) == 1, "comeback delivery counted")
+	check(int(game.player_state.stats["score"]) == 3 + FeelConfig.COMEBACK_BONUS_POINTS, "comeback delivery earns 3 + 2 bonus")
+	check(not game.is_comeback_ready(true), "comeback bonus is consumed by the next delivery")
+	check(int(game.player_state.stats["score"]) < int(game.rival_state.stats["score"]), "player still trailing after the bonus")
+	check(not game.is_comeback_ready(true), "comeback stays spent while still trailing")
+	game.player_state.stats["score"] = 10
+	game._update_comeback_ready()
+	game.rival_state.stats["score"] = 12
+	game._update_comeback_ready()
+	check(game.is_comeback_ready(true), "comeback re-arms after catching up and trailing again")
+	# Same rule for the rival.
+	await fresh_match()
+	game.debug_force_delivery(0)
+	game.player_state.stats["score"] = 4
+	game.rival_state.stats["score"] = 0
+	game._update_comeback_ready()
+	check(game.is_comeback_ready(false) and not game.is_comeback_ready(true), "trailing rival gets comeback ready")
+	var rcbp: Vector3 = game.current_delivery()["pos"]
+	game.debug_place_rider(false, Vector2(rcbp.x, rcbp.z), 0.0)
+	await frames(55)
+	check(int(game.rival_state.stats["score"]) == 3 + FeelConfig.COMEBACK_BONUS_POINTS, "rival comeback delivery earns 3 + 2 bonus")
+
+	# --- Golden VIP order in the last 30 seconds ---
+	await fresh_match()
+	game.debug_set_time(32.0)
+	await frames(2)
+	check(not game.is_vip_active(), "VIP order is inactive before the final 30 s")
+	game.debug_set_time(29.5)
+	await frames(1)
+	check(game.is_vip_active(), "VIP order activates in the final 30 s")
+	var vip_hud := game.build_hud_state()
+	check(
+		bool(vip_hud.get("vip_active", false)) and int(vip_hud.get("vip_bonus", 0)) == FeelConfig.VIP_BONUS_POINTS,
+		"HUD state carries VIP order flag and bonus"
+	)
+	check(
+		game.ui._hud._banner_text == game.ui_text("banner.vipOrder", {"points": FeelConfig.VIP_BONUS_POINTS}),
+		"VIP order shows its banner when it appears"
+	)
+	check(game._beacon_color.is_equal_approx(FeelConfig.VIP_COLOR), "VIP beacon turns gold")
+	game.debug_force_delivery(0)
+	var vtp: Vector3 = game.current_delivery()["pos"]
+	game.debug_place_rider(true, Vector2(vtp.x, vtp.z), 0.0)
+	await frames(55)
+	check(int(game.player_state.stats["deliveries"]) == 1, "VIP delivery counted")
+	check(
+		int(game.player_state.stats["score"]) == 3 + FeelConfig.VIP_BONUS_POINTS,
+		"VIP delivery earns 3 + 5 bonus"
+	)
+
+	# --- Fair AI: mistakes and guarded teleport ---
+	await fresh_match()
+	game.ai._begin_mistake()
+	check(game.ai._mistake_left > 0.0, "AI starts a small mistake window")
+	game.debug_place_rider(true, Vector2(0.0, 20.0), 0.0)
+	game.debug_place_rider(false, Vector2(0.0, 15.0), 0.0)
+	game.camera.snap()
+	await frames(2)
+	check(game.ai._is_in_player_view(game.rival.global_position + Vector3(0.0, 0.6, 0.0)), "rival ahead of the player is in view")
+	var rival_pos_before := game.rival.global_position
+	var teleported_visible: bool = game.ai._teleport_to_waypoint()
+	check(not teleported_visible, "AI refuses to teleport while the rival is on screen")
+	check(game.rival.global_position.distance_to(rival_pos_before) < 0.05, "blocked teleport leaves the rival in place")
+	game.debug_place_rider(true, Vector2(0.0, 20.0), 0.0)
+	game.debug_place_rider(false, Vector2(0.0, 46.0), 0.0)
+	game.camera.snap()
+	await frames(2)
+	var rival_hidden_before := game.rival.global_position
+	var teleported_hidden: bool = game.ai._teleport_to_waypoint()
+	check(teleported_hidden, "AI may teleport when both ends are off screen")
+	check(game.rival.global_position.distance_to(rival_hidden_before) > 0.5, "hidden teleport moves the rival to a waypoint")
+
+	# --- Tutorial: first run, skip, persistence, forced replay ---
+	game.debug_clear_tutorial_prefs()
+	check(not game.is_tutorial_seen(), "clearing prefs resets tutorial seen flag")
+	game.set_difficulty("normal")
+	game.start_match("normal")
+	game.debug_set_ai_paused(true)
+	await frames(2)
+	check(game.is_tutorial_active(), "first match starts the tutorial automatically")
+	check(game.get_tutorial_step_id() == "drive", "tutorial starts on drive step")
+	var tut_state := game._last_hud_state
+	check(
+		str(tut_state.get("prompt", "")) == game.ui_text("tutorial.drive"),
+		"tutorial prompt replaces the HUD prompt with drive hint"
+	)
+	check(
+		bool(tut_state.get("tutorial_active", false)) and str(tut_state.get("tutorial_skip", "")) != "",
+		"tutorial HUD exposes the skip label"
+	)
+	var xev := InputEventKey.new()
+	xev.keycode = KEY_X
+	xev.physical_keycode = KEY_X
+	xev.pressed = true
+	Input.parse_input_event(xev)
+	await process_frame
+	await process_frame
+	var xev_up := InputEventKey.new()
+	xev_up.keycode = KEY_X
+	xev_up.physical_keycode = KEY_X
+	xev_up.pressed = false
+	Input.parse_input_event(xev_up)
+	await process_frame
+	check(not game.is_tutorial_active(), "X key skips the tutorial")
+	check(game.is_tutorial_seen(), "skipping marks tutorial seen")
+	var prefs := ConfigFile.new()
+	var prefs_err := prefs.load(FeelConfig.TUTORIAL_PREFS_PATH)
+	check(
+		prefs_err == OK
+		and bool(prefs.get_value(FeelConfig.TUTORIAL_PREFS_SECTION, FeelConfig.TUTORIAL_PREFS_KEY, false)),
+		"tutorial seen flag persists to user prefs"
+	)
+	check(
+		str(game.build_hud_state().get("prompt", "")) != game.ui_text("tutorial.drive"),
+		"normal HUD prompt returns after skipping the tutorial"
+	)
+	game.start_match()
+	await frames(2)
+	check(not game.is_tutorial_active(), "tutorial is not shown again on later matches")
+	game.start_match(null, true)
+	await frames(2)
+	check(
+		game.is_tutorial_active() and game.get_tutorial_step_id() == "drive",
+		"forced tutorial replay starts again at the drive step"
+	)
+	game._tick_tutorial(FeelConfig.TUTORIAL_STEP_SECONDS + 0.05)
+	check(game.get_tutorial_step_id() == "restock", "tutorial advances to restock after step time")
+	check(
+		str(game.build_hud_state().get("prompt", "")) == game.ui_text("tutorial.restock"),
+		"tutorial prompt updates to the next step"
+	)
+	game._tick_tutorial(FeelConfig.TUTORIAL_STEP_SECONDS + 0.05)
+	check(game.get_tutorial_step_id() == "deliver", "tutorial advances to deliver")
+	game._tick_tutorial(FeelConfig.TUTORIAL_STEP_SECONDS + 0.05)
+	check(game.get_tutorial_step_id() == "kick", "tutorial advances to kick")
+	game._tick_tutorial(FeelConfig.TUTORIAL_STEP_SECONDS + 0.05)
+	check(game.get_tutorial_step_id() == "throw", "tutorial advances to throw")
+	game._tick_tutorial(FeelConfig.TUTORIAL_STEP_SECONDS + 0.05)
+	check(not game.is_tutorial_active(), "tutorial ends after all five steps")
+	game.debug_clear_tutorial_prefs()
 
 	print("[rules] done, failures=", fails)
 	quit(0 if fails == 0 else 1)

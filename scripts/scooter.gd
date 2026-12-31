@@ -200,6 +200,20 @@ func jolt_visual(strength: float = 1.0) -> void:
 		_visual.jolt(strength)
 
 
+## Flash/lean the steamer stack as a pre-fall warning.
+func tip_warning(duration: float = FeelConfig.TIP_WARN_SECONDS) -> void:
+	if _visual != null:
+		_visual.tip_warning(duration)
+
+
+func is_tip_warning() -> bool:
+	return _visual != null and _visual.is_tip_warning()
+
+
+func tip_warning_ratio() -> float:
+	return _visual.tip_warning_ratio() if _visual != null else 0.0
+
+
 ## Current top forward speed including speed_scale.
 func current_max_speed() -> float:
 	return max_speed * speed_scale

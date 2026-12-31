@@ -69,6 +69,8 @@ class ImpactFx:
 @export_enum("easy", "normal", "hard") var difficulty: String = "normal"
 ## Master sound switch from the Settings screen.
 @export var sound_enabled: bool = true
+## Screen shake switch from the Settings screen.
+@export var shake_enabled: bool = true
 
 @export_group("Restock (Momo Mahal)")
 ## Outer radius of the restock apron around MapData.RESTOCK_POS.
@@ -160,6 +162,7 @@ var rival_state: RiderState
 var _beacon: Node3D
 var _projectiles_root: Node3D
 var _impacts_root: Node3D
+var _feel_fx: FeelFx
 var _beacon_beam: MeshInstance3D
 var _beacon_ring: MeshInstance3D
 var _beacon_gem: MeshInstance3D
@@ -183,10 +186,27 @@ var _last_toast: String = ""
 var _ui_strings: Dictionary = {}
 var _memes: Dictionary = {}
 
+var _tutorial_seen: bool = false
+var _tutorial_active: bool = false
+var _tutorial_step: int = 0
+var _tutorial_step_time: float = 0.0
+var _tutorial_total_time: float = 0.0
+var _tutorial_drive_hold: float = 0.0
+var _tutorial_apron_hold: float = 0.0
+var _tutorial_event: bool = false
+
+var _vip_active: bool = false
+var _vip_announced: bool = false
+var _comeback_ready_player: bool = false
+var _comeback_ready_rival: bool = false
+var _comeback_prev_trailing_player: bool = false
+var _comeback_prev_trailing_rival: bool = false
+
 
 func _ready() -> void:
 	_rng.randomize()
 	_load_texts()
+	_tutorial_seen = _load_tutorial_seen()
 	_resolve_nodes()
 	if sfx != null:
 		sfx.set_enabled(sound_enabled)
@@ -194,6 +214,7 @@ func _ready() -> void:
 	_setup_ai()
 	_build_beacon()
 	_build_impacts()
+	_build_feel_fx()
 	_setup_ui()
 	_enter_menu()
 
@@ -345,7 +366,12 @@ func _setup_ui() -> void:
 	ui.play_again_pressed.connect(_on_ui_play_again_pressed)
 	ui.pause_pressed.connect(_on_ui_pause_pressed)
 	ui.sound_toggled.connect(_on_ui_sound_toggled)
-	ui.set_settings(sound_enabled, difficulty)
+	ui.shake_toggled.connect(_on_ui_shake_toggled)
+	ui.tutorial_requested.connect(_on_ui_tutorial_requested)
+	ui.tutorial_skip_pressed.connect(_on_ui_tutorial_skip_pressed)
+	ui.set_settings(sound_enabled, difficulty, shake_enabled)
+	if camera != null:
+		camera.set_shake_enabled(shake_enabled)
 
 
 func _build_beacon() -> void:
@@ -432,6 +458,14 @@ func _build_impacts() -> void:
 		_impacts.append(fx)
 
 
+func _build_feel_fx() -> void:
+	if _feel_fx != null:
+		return
+	_feel_fx = FeelFx.new()
+	_feel_fx.name = "FeelFx"
+	add_child(_feel_fx)
+
+
 # ---------------------------------------------------------------------------
 # Menu / pause / result flow
 # ---------------------------------------------------------------------------
@@ -444,6 +478,15 @@ func _enter_menu() -> void:
 	_player_actions.clear()
 	_cleanup_projectiles()
 	_clear_impacts()
+	if _feel_fx != null:
+		_feel_fx.reset()
+	_tutorial_active = false
+	_vip_active = false
+	_vip_announced = false
+	_comeback_ready_player = false
+	_comeback_ready_rival = false
+	_comeback_prev_trailing_player = false
+	_comeback_prev_trailing_rival = false
 	if ai != null:
 		ai.clear_actions()
 	if player != null:
@@ -458,6 +501,7 @@ func _enter_menu() -> void:
 		_beacon.visible = false
 	if camera != null:
 		camera.set_menu_view(true)
+		camera.set_shake_enabled(shake_enabled)
 	if sfx != null:
 		sfx.set_engine_active(false)
 	if ui != null:
@@ -465,13 +509,16 @@ func _enter_menu() -> void:
 
 
 ## Start (or restart) a match from the menu, pause or result screen.
-func start_match(difficulty_override: Variant = null) -> void:
+## `force_tutorial` replays the first-delivery tutorial even if already seen.
+func start_match(difficulty_override: Variant = null, force_tutorial: bool = false) -> void:
 	if difficulty_override is String:
 		set_difficulty(str(difficulty_override))
 	if ai.difficulty != difficulty:
 		set_difficulty(difficulty)
 	_cleanup_projectiles()
 	_clear_impacts()
+	if _feel_fx != null:
+		_feel_fx.reset()
 	_finished = false
 	state = State.PLAYING
 	time_left = match_seconds
@@ -489,10 +536,18 @@ func start_match(difficulty_override: Variant = null) -> void:
 	ai.reset()
 	delivery_index = _rng.randi_range(0, MapData.DELIVERY_POINTS.size() - 1)
 	delivery_timer = delivery_rotate_seconds
+	_vip_active = false
+	_vip_announced = false
+	_comeback_ready_player = false
+	_comeback_ready_rival = false
+	_comeback_prev_trailing_player = false
+	_comeback_prev_trailing_rival = false
+	_begin_tutorial(force_tutorial)
 	_update_beacon()
 	if _beacon != null:
 		_beacon.visible = true
 	camera.set_menu_view(false)
+	camera.set_shake_enabled(shake_enabled)
 	camera.snap()
 	sfx.set_engine_active(true)
 	sfx.play("go")
@@ -587,7 +642,31 @@ func _on_ui_sound_toggled(enabled: bool) -> void:
 		if enabled:
 			sfx.play("ui")
 	if ui != null:
-		ui.set_settings(sound_enabled, difficulty)
+		ui.set_settings(sound_enabled, difficulty, shake_enabled)
+
+
+func _on_ui_shake_toggled(enabled: bool) -> void:
+	shake_enabled = enabled
+	if camera != null:
+		camera.set_shake_enabled(enabled)
+	if sfx != null:
+		sfx.play("ui")
+	if ui != null:
+		ui.set_settings(sound_enabled, difficulty, shake_enabled)
+
+
+func _on_ui_tutorial_requested() -> void:
+	if sfx != null:
+		sfx.play("ui")
+	if ui != null:
+		ui.hide_settings()
+	start_match(null, true)
+
+
+func _on_ui_tutorial_skip_pressed() -> void:
+	if sfx != null:
+		sfx.play("ui")
+	_end_tutorial(true)
 
 
 func _on_ui_resume_pressed() -> void:
@@ -622,6 +701,16 @@ func _on_ui_pause_pressed() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if ui != null and ui.is_settings_open():
 		return
+	if _tutorial_active and state == State.PLAYING and event is InputEventKey:
+		var tkey := event as InputEventKey
+		if (
+			tkey.pressed
+			and not tkey.echo
+			and (tkey.keycode == FeelConfig.TUTORIAL_SKIP_KEY or tkey.physical_keycode == FeelConfig.TUTORIAL_SKIP_KEY)
+		):
+			get_viewport().set_input_as_handled()
+			_end_tutorial(true)
+			return
 	if event.is_action_pressed("pause_game"):
 		if state == State.PLAYING or state == State.PAUSED:
 			get_viewport().set_input_as_handled()
@@ -673,6 +762,7 @@ func _tick_match(delta: float) -> void:
 		slow_mo_timer = maxf(slow_mo_timer - delta, 0.0)
 	var sim_dt := delta * time_scale
 	time_left = maxf(time_left - delta, 0.0)
+	_update_vip_state()
 
 	# AI decides against the current delivery target.
 	if not _debug_ai_paused:
@@ -704,6 +794,7 @@ func _tick_match(delta: float) -> void:
 	if delivery_timer <= 0.0:
 		_rotate_delivery()
 
+	_tick_tutorial(delta)
 	_tick_hud(delta)
 
 	if time_left <= 0.0:
@@ -811,6 +902,8 @@ func _throw_momo(attacker: RiderState, victim: RiderState) -> void:
 
 	sc.steamer_count = n_before - 1
 	attacker.stats["throws"] = int(attacker.stats["throws"]) + 1
+	if attacker.is_player:
+		_tutorial_note_event("throw")
 
 	var proj := MomoProjectile.new()
 	proj.name = "Momo%d" % _projectile_serial
@@ -865,53 +958,108 @@ func _apply_hit(attacker: RiderState, victim: RiderState, nx: float, nz: float, 
 		return
 	var safe := victim.invulnerable <= 0.0
 	victim.scooter.apply_knock(nx, nz, knock_speed)
-	victim.scooter.jolt_visual(0.55)
-	sfx.play("hit")
-
 	if not safe:
+		victim.scooter.jolt_visual(FeelConfig.HIT_WOBBLE_SMALL)
+		sfx.play("hit")
 		return
 	victim.invulnerable = invulnerability_time
 
-	var stolen := 0
+	var score_gain := score_kick if kind == "kick" else score_momo_hit
 	if kind == "kick":
 		attacker.stats["kicks"] = int(attacker.stats["kicks"]) + 1
-		attacker.stats["score"] = int(attacker.stats["score"]) + score_kick
 	else:
 		attacker.stats["momo_hits"] = int(attacker.stats["momo_hits"]) + 1
-		attacker.stats["score"] = int(attacker.stats["score"]) + score_momo_hit
+	attacker.stats["score"] = int(attacker.stats["score"]) + score_gain
 
+	var stolen := 0
 	if victim.scooter.steamer_count > 0:
-		var lost := kick_steamers_lost if kind == "kick" else throw_steamers_lost
+		var lost: int = kick_steamers_lost if kind == "kick" else throw_steamers_lost
+		if lost > 0:
+			# Creak + flash + edge warning play while the top steamer is still
+			# shown; the visual drops it when the warning timer runs out.
+			_trigger_tip_warning(victim)
 		for _k in range(lost):
 			if victim.scooter.steamer_count > 0:
 				victim.scooter.steamer_count -= 1
 				victim.stats["steamers_lost"] = int(victim.stats["steamers_lost"]) + 1
 				stolen += 1
 
-	# Fight feel: hit-stop, slow-mo on the big hits, camera shake.
+	# Fight feel: wobble, hit-stop, slow-mo on the big hits, camera shake.
 	var big := kind == "throw" or victim.is_player or victim.scooter.steamer_count == 0
-	hit_stop_timer = maxf(hit_stop_timer, hit_stop * (1.15 if big else 0.85))
+	victim.scooter.jolt_visual(FeelConfig.HIT_WOBBLE_BIG if big else FeelConfig.HIT_WOBBLE_SMALL)
+	sfx.play("hit")
+	hit_stop_timer = maxf(
+		hit_stop_timer,
+		hit_stop * (FeelConfig.HIT_STOP_BIG_SCALE if big else FeelConfig.HIT_STOP_SMALL_SCALE)
+	)
 	if big:
 		slow_mo_timer = maxf(slow_mo_timer, slow_mo_duration)
-	camera.add_shake(hit_shake * (1.15 if big else 0.7))
+	camera.add_shake(hit_shake * (FeelConfig.HIT_SHAKE_BIG_SCALE if big else FeelConfig.HIT_SHAKE_SMALL_SCALE))
+
+	# World-space dust + flying momos and HUD floating text.
+	if _feel_fx != null:
+		_feel_fx.spawn_hit(
+			victim.scooter.global_position,
+			Vector3(nx, 0.0, nz),
+			stolen,
+			victim.scooter.velocity
+		)
+	if ui != null:
+		var victim_anchor := "player" if victim.is_player else "rival"
+		var victim_color := "red" if victim.is_player else "blue"
+		if stolen > 0:
+			ui.spawn_float_text(ui_text("hud.floatLost", {"n": stolen}), victim_anchor, victim_color)
+		var attacker_anchor := "player" if attacker.is_player else "rival"
+		var attacker_color := "red" if attacker.is_player else "blue"
+		ui.spawn_float_text("+%d" % score_gain, attacker_anchor, attacker_color)
+
+	if kind == "kick" and attacker.is_player:
+		_tutorial_note_event("kick")
+	_update_comeback_ready()
 	var victim_name := ui_text("hud.you") if victim.is_player else ui_text("hud.rival")
 	_toast(meme_text("kick" if kind == "kick" else "hit", {"rival": victim_name}))
 	hit_landed.emit(attacker.is_player, kind, stolen)
 	_emit_hud()
 
 
+func _trigger_tip_warning(rider: RiderState) -> void:
+	if rider == null or rider.scooter == null:
+		return
+	rider.scooter.tip_warning(FeelConfig.TIP_WARN_SECONDS)
+	if sfx != null:
+		if rider.is_player:
+			sfx.play("creak", FeelConfig.CREAK_PITCH)
+		else:
+			sfx.play("creak", FeelConfig.CREAK_RIVAL_PITCH, FeelConfig.CREAK_RIVAL_VOLUME_DB)
+
+
 func _on_scooter_crashed(intensity: float, rider: RiderState) -> void:
 	if state != State.PLAYING:
 		return
+	if rider.scooter.steamer_count > 0 and crash_steamers_lost > 0:
+		_trigger_tip_warning(rider)
 	var lost := 0
 	for _i in range(crash_steamers_lost):
 		if rider.scooter.steamer_count > 0:
 			rider.scooter.steamer_count -= 1
 			rider.stats["steamers_lost"] = int(rider.stats["steamers_lost"]) + 1
 			lost += 1
+	var back := -_forward_2d(rider.scooter)
+	if _feel_fx != null:
+		_feel_fx.spawn_hit(
+			rider.scooter.global_position,
+			Vector3(back.x, 0.0, back.y),
+			lost,
+			rider.scooter.velocity
+		)
 	if lost > 0:
+		rider.scooter.jolt_visual(FeelConfig.HIT_WOBBLE_BIG)
 		sfx.play("crash")
 		camera.add_shake(0.18 + 0.22 * clampf(intensity, 0.0, 1.0))
+		if ui != null:
+			var anchor := "player" if rider.is_player else "rival"
+			var color := "red" if rider.is_player else "blue"
+			ui.spawn_float_text(ui_text("hud.floatLost", {"n": lost}), anchor, color)
 	else:
 		sfx.play("crash", 0.85, -6.0)
 		camera.add_shake(0.08)
@@ -971,11 +1119,29 @@ func _update_delivery(rider: RiderState, dt: float) -> void:
 			rider.delivery_progress -= delivery_interval
 			sc.steamer_count -= 1
 			rider.stats["deliveries"] = int(rider.stats["deliveries"]) + 1
-			rider.stats["score"] = int(rider.stats["score"]) + delivery_points_per_steamer
+			var gained := delivery_points_per_steamer
+			var comeback := false
+			if rider.is_player and _comeback_ready_player:
+				_comeback_ready_player = false
+				comeback = true
+			elif not rider.is_player and _comeback_ready_rival:
+				_comeback_ready_rival = false
+				comeback = true
+			if comeback:
+				gained += FeelConfig.COMEBACK_BONUS_POINTS
+			if _vip_active:
+				gained += FeelConfig.VIP_BONUS_POINTS
+			rider.stats["score"] = int(rider.stats["score"]) + gained
+			_update_comeback_ready()
 			sfx.play("delivery")
 			if rider.is_player:
-				_toast(meme_text("deliver", {"points": delivery_points_per_steamer}))
+				_toast(meme_text("deliver", {"points": gained}))
 				camera.add_shake(0.12)
+				_tutorial_note_event("deliver")
+				if ui != null:
+					ui.spawn_float_text(ui_text("hud.floatDelivery", {"points": gained}), "player", "red")
+			elif ui != null:
+				ui.spawn_float_text(ui_text("hud.floatDelivery", {"points": gained}), "rival", "blue")
 			# Shared drop point: one handover and the drop moves on.
 			_rotate_delivery()
 	else:
@@ -1004,7 +1170,7 @@ func current_delivery() -> Dictionary:
 func _update_beacon() -> void:
 	var dp := current_delivery()
 	var p: Vector3 = dp["pos"]
-	_beacon_color = dp["color"]
+	_beacon_color = FeelConfig.VIP_COLOR if _vip_active else dp["color"]
 	if _beacon != null:
 		_beacon.position = Vector3(p.x, 0.0, p.z)
 	if _beacon_beam_mat != null:
@@ -1013,6 +1179,44 @@ func _update_beacon() -> void:
 		_beacon_ring_mat.albedo_color = Color(_beacon_color.r, _beacon_color.g, _beacon_color.b, 0.85)
 	if _beacon_gem_mat != null:
 		_beacon_gem_mat.albedo_color = Color(_beacon_color.r, _beacon_color.g, _beacon_color.b, 0.95)
+	var base_scale := FeelConfig.VIP_BEACON_SCALE if _vip_active else 1.0
+	if _beacon_ring != null:
+		_beacon_ring.scale = Vector3(base_scale, 1.0, base_scale)
+	if _beacon_beam != null:
+		_beacon_beam.scale = Vector3(base_scale, 1.0, base_scale)
+	if _beacon_gem != null:
+		_beacon_gem.scale = Vector3.ONE * base_scale
+
+
+func _update_vip_state() -> void:
+	if _vip_active or time_left <= 0.0 or time_left > FeelConfig.VIP_WINDOW_SECONDS:
+		return
+	_vip_active = true
+	_update_beacon()
+	if not _vip_announced:
+		_vip_announced = true
+		if sfx != null:
+			sfx.play("vip")
+		if ui != null:
+			ui.show_banner(ui_text("banner.vipOrder", {"points": FeelConfig.VIP_BONUS_POINTS}))
+	_emit_hud()
+
+
+func _update_comeback_ready() -> void:
+	var p_score := int(player_state.stats["score"])
+	var r_score := int(rival_state.stats["score"])
+	var p_trailing := p_score < r_score
+	var r_trailing := r_score < p_score
+	if p_trailing and not _comeback_prev_trailing_player:
+		_comeback_ready_player = true
+	if r_trailing and not _comeback_prev_trailing_rival:
+		_comeback_ready_rival = true
+	if not p_trailing:
+		_comeback_ready_player = false
+	if not r_trailing:
+		_comeback_ready_rival = false
+	_comeback_prev_trailing_player = p_trailing
+	_comeback_prev_trailing_rival = r_trailing
 
 
 # ---------------------------------------------------------------------------
@@ -1029,6 +1233,7 @@ func _finish() -> void:
 	hit_stop_timer = 0.0
 	slow_mo_timer = 0.0
 	time_left = 0.0
+	_tutorial_active = false
 	player.set_racing(false)
 	rival.set_racing(false)
 	_cleanup_projectiles()
@@ -1066,6 +1271,8 @@ func _process(delta: float) -> void:
 	_fx_time += delta
 	_update_beacon_anim(delta)
 	_update_impacts(delta)
+	if _feel_fx != null:
+		_feel_fx.update_fx(delta)
 	if state == State.PLAYING and sfx != null and player != null:
 		var ratio := clampf(absf(player.speed) / maxf(player.current_max_speed(), 0.01), 0.0, 1.0)
 		sfx.update_engine(ratio, player.throttle_input)
@@ -1074,14 +1281,19 @@ func _process(delta: float) -> void:
 func _update_beacon_anim(delta: float) -> void:
 	if _beacon == null or not _beacon.visible:
 		return
+	var vip := _vip_active
+	var pulse_speed := FeelConfig.VIP_BEACON_PULSE_SPEED if vip else 3.1
+	var vip_scale := FeelConfig.VIP_BEACON_SCALE if vip else 1.0
 	if _beacon_gem != null:
-		_beacon_gem.rotation.y += delta * 2.1
-		_beacon_gem.position.y = 4.4 + sin(_fx_time * 2.7) * 0.22
+		_beacon_gem.rotation.y += delta * (3.0 if vip else 2.1)
+		_beacon_gem.position.y = 4.4 + sin(_fx_time * pulse_speed) * 0.22
+		_beacon_gem.scale = Vector3.ONE * vip_scale * (1.0 + sin(_fx_time * pulse_speed) * 0.07)
 	if _beacon_ring != null:
-		var s := 1.0 + sin(_fx_time * 3.1) * 0.06
+		var s := vip_scale * (1.0 + sin(_fx_time * pulse_speed) * 0.06)
 		_beacon_ring.scale = Vector3(s, 1.0, s)
 	if _beacon_beam_mat != null:
-		_beacon_beam_mat.albedo_color = Color(_beacon_color.r, _beacon_color.g, _beacon_color.b, 0.13 + sin(_fx_time * 3.1) * 0.05)
+		var alpha := 0.13 + sin(_fx_time * pulse_speed) * 0.05 + (0.07 if vip else 0.0)
+		_beacon_beam_mat.albedo_color = Color(_beacon_color.r, _beacon_color.g, _beacon_color.b, alpha)
 
 
 func _spawn_impact(pos: Vector3, color: Color) -> void:
@@ -1156,6 +1368,16 @@ func build_hud_state() -> Dictionary:
 	var in_shop := pd >= restock_inner_radius and pd <= restock_outer_radius
 	var dd := ppos.distance_to(Vector2(dp_pos.x, dp_pos.z))
 	var in_delivery := dd <= delivery_radius
+	var tutorial_prompt := ""
+	if _tutorial_active and _tutorial_step >= 0 and _tutorial_step < FeelConfig.TUTORIAL_STEP_KEYS.size():
+		tutorial_prompt = ui_text(str(FeelConfig.TUTORIAL_STEP_KEYS[_tutorial_step]))
+	var prompt := tutorial_prompt if _tutorial_active else _prompt_text(dp, in_shop, in_delivery, dd)
+	var tutorial_skip := ""
+	if _tutorial_active:
+		tutorial_skip = ui_text(
+			"tutorial.skip",
+			{"key": OS.get_keycode_string(FeelConfig.TUTORIAL_SKIP_KEY)}
+		)
 	return {
 		"time_left": int(ceil(maxf(time_left, 0.0))),
 		"time_left_exact": maxf(time_left, 0.0),
@@ -1175,7 +1397,16 @@ func build_hud_state() -> Dictionary:
 		"player_yaw": player.rotation.y,
 		"rival_pos": rpos,
 		"rival_yaw": rival.rotation.y,
-		"prompt": _prompt_text(dp, in_shop, in_delivery, dd),
+		"prompt": prompt,
+		"tutorial_active": _tutorial_active,
+		"tutorial_step": str(FeelConfig.TUTORIAL_STEP_IDS[_tutorial_step]) if _tutorial_active and _tutorial_step < FeelConfig.TUTORIAL_STEP_IDS.size() else "",
+		"tutorial_skip": tutorial_skip,
+		"tip_warning": player.tip_warning_ratio() if player != null else 0.0,
+		"vip_active": _vip_active,
+		"vip_bonus": FeelConfig.VIP_BONUS_POINTS,
+		"comeback_player": _comeback_ready_player,
+		"comeback_rival": _comeback_ready_rival,
+		"comeback_text": ui_text("hud.comeback", {"points": FeelConfig.COMEBACK_BONUS_POINTS}),
 		"restock_progress": clampf(player_state.restock_progress / maxf(restock_interval, 0.01), 0.0, 1.0),
 		"delivery_progress": clampf(player_state.delivery_progress / maxf(delivery_interval, 0.01), 0.0, 1.0),
 		"cooldown_kick": clampf(float(player_state.cooldowns["kick"]) / maxf(kick_cooldown, 0.01), 0.0, 1.0),
@@ -1214,6 +1445,97 @@ func _toast(text: String) -> void:
 	toast_shown.emit(text)
 	if ui != null:
 		ui.show_toast(text)
+
+
+# ---------------------------------------------------------------------------
+# First-delivery tutorial & preferences
+# ---------------------------------------------------------------------------
+
+func _load_tutorial_seen() -> bool:
+	var cfg := ConfigFile.new()
+	if cfg.load(FeelConfig.TUTORIAL_PREFS_PATH) != OK:
+		return false
+	return bool(cfg.get_value(FeelConfig.TUTORIAL_PREFS_SECTION, FeelConfig.TUTORIAL_PREFS_KEY, false))
+
+
+func _write_tutorial_seen() -> void:
+	var cfg := ConfigFile.new()
+	cfg.load(FeelConfig.TUTORIAL_PREFS_PATH)
+	cfg.set_value(FeelConfig.TUTORIAL_PREFS_SECTION, FeelConfig.TUTORIAL_PREFS_KEY, true)
+	cfg.save(FeelConfig.TUTORIAL_PREFS_PATH)
+
+
+func _begin_tutorial(force: bool) -> void:
+	_tutorial_active = force or not _tutorial_seen
+	_tutorial_step = 0
+	_tutorial_step_time = 0.0
+	_tutorial_total_time = 0.0
+	_tutorial_drive_hold = 0.0
+	_tutorial_apron_hold = 0.0
+	_tutorial_event = false
+
+
+func _end_tutorial(_skipped: bool = false) -> void:
+	if not _tutorial_active:
+		return
+	_tutorial_active = false
+	if not _tutorial_seen:
+		_tutorial_seen = true
+		_write_tutorial_seen()
+	_emit_hud()
+
+
+func _tick_tutorial(delta: float) -> void:
+	if not _tutorial_active:
+		return
+	_tutorial_step_time += delta
+	_tutorial_total_time += delta
+	if _tutorial_total_time >= FeelConfig.TUTORIAL_TOTAL_SECONDS:
+		_end_tutorial(false)
+		return
+	var step_id: String = FeelConfig.TUTORIAL_STEP_IDS[clampi(_tutorial_step, 0, FeelConfig.TUTORIAL_STEP_IDS.size() - 1)]
+	var completed := false
+	match step_id:
+		"drive":
+			if absf(player.speed) >= FeelConfig.TUTORIAL_DRIVE_SPEED:
+				_tutorial_drive_hold += delta
+			else:
+				_tutorial_drive_hold = 0.0
+			completed = _tutorial_drive_hold >= FeelConfig.TUTORIAL_DRIVE_HOLD
+		"restock":
+			var dx := player.global_position.x - MapData.RESTOCK_POS.x
+			var dz := player.global_position.z - MapData.RESTOCK_POS.z
+			var in_apron := sqrt(dx * dx + dz * dz) <= restock_outer_radius
+			var slow := absf(player.speed) <= restock_max_speed
+			if in_apron and slow:
+				_tutorial_apron_hold += delta
+			else:
+				_tutorial_apron_hold = 0.0
+			completed = _tutorial_apron_hold >= FeelConfig.TUTORIAL_APRON_HOLD
+		"deliver", "kick", "throw":
+			completed = _tutorial_event
+	if _tutorial_step_time >= FeelConfig.TUTORIAL_STEP_SECONDS or (
+		completed and _tutorial_step_time >= FeelConfig.TUTORIAL_MIN_STEP_SECONDS
+	):
+		_advance_tutorial()
+
+
+func _advance_tutorial() -> void:
+	_tutorial_step += 1
+	_tutorial_step_time = 0.0
+	_tutorial_drive_hold = 0.0
+	_tutorial_apron_hold = 0.0
+	_tutorial_event = false
+	if _tutorial_step >= FeelConfig.TUTORIAL_STEP_IDS.size() or _tutorial_total_time >= FeelConfig.TUTORIAL_TOTAL_SECONDS:
+		_end_tutorial(false)
+
+
+func _tutorial_note_event(step_id: String) -> void:
+	if not _tutorial_active:
+		return
+	var idx := clampi(_tutorial_step, 0, FeelConfig.TUTORIAL_STEP_IDS.size() - 1)
+	if str(FeelConfig.TUTORIAL_STEP_IDS[idx]) == step_id:
+		_tutorial_event = true
 
 
 # ---------------------------------------------------------------------------
@@ -1293,3 +1615,42 @@ func debug_force_delivery(index: int) -> void:
 
 func debug_seed_rng(seed_value: int) -> void:
 	_rng.seed = seed_value
+
+
+func debug_skip_tutorial() -> void:
+	_end_tutorial(true)
+
+
+func debug_clear_tutorial_prefs() -> void:
+	var abs_path := ProjectSettings.globalize_path(FeelConfig.TUTORIAL_PREFS_PATH)
+	if FileAccess.file_exists(FeelConfig.TUTORIAL_PREFS_PATH):
+		DirAccess.remove_absolute(abs_path)
+	_tutorial_seen = false
+
+
+func debug_set_tutorial_seen(seen: bool, save: bool = false) -> void:
+	_tutorial_seen = seen
+	if save:
+		_write_tutorial_seen()
+
+
+func is_tutorial_active() -> bool:
+	return _tutorial_active
+
+
+func is_tutorial_seen() -> bool:
+	return _tutorial_seen
+
+
+func get_tutorial_step_id() -> String:
+	if not _tutorial_active:
+		return ""
+	return str(FeelConfig.TUTORIAL_STEP_IDS[clampi(_tutorial_step, 0, FeelConfig.TUTORIAL_STEP_IDS.size() - 1)])
+
+
+func is_vip_active() -> bool:
+	return _vip_active
+
+
+func is_comeback_ready(is_player: bool) -> bool:
+	return _comeback_ready_player if is_player else _comeback_ready_rival

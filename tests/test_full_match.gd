@@ -10,6 +10,7 @@ func _run() -> void:
 		var game: Game = scene.instantiate() as Game
 		root.add_child(game)
 		await process_frame
+		game.debug_set_tutorial_seen(true)
 		game.start_match(diff)
 		var finished := []
 		game.match_finished.connect(func(r: Dictionary) -> void: finished.append(r))
@@ -34,6 +35,7 @@ func _run() -> void:
 		if finished.size() != 1:
 			failed += 1
 			print("[FAIL] match_finished signal count = ", finished.size())
+		game.debug_clear_tutorial_prefs()
 		game.queue_free()
 		await process_frame
 	print("[full] done failures=", failed)

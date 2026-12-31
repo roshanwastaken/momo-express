@@ -4,8 +4,9 @@ _Last updated: 2026-12-30._
 
 ## Current state
 
-The hand-drawn "momo shop order counter" UI is **complete and pushed on `main`**
-(latest UI commit `de40519`; earlier UI commits `288adf3`, `1c3e820`). It covers:
+The hand-drawn "momo shop order counter" UI and the player-experience pass are
+**complete on `main`** (UI commits `288adf3`, `1c3e820`, `de40519`; player-experience
+pass added after `545d1a0`). It covers:
 
 - **Menu** (`scripts/counter_menu.gd`): tin signboard, plaster wall, taped order slip
   with difficulty stamps, `Khelo` slip, Settings slip, steamer stack + momo plate.
@@ -16,22 +17,39 @@ The hand-drawn "momo shop order counter" UI is **complete and pushed on `main`**
   Main menu, Settings.
 - **Result** (`scripts/counter_result.gd`): torn receipt with outcome title, red/blue
   score stamps, two-column stats table, Phir khelo / Main menu.
-- **Settings** (`scripts/counter_settings.gd`): modal slip for sound On/Off and rival
-  difficulty (Aasan/Normal/Mushkil), opened from the menu or pause screen.
+- **Settings** (`scripts/counter_settings.gd`): 5-row modal slip for sound On/Off,
+  screen shake On/Off, rival difficulty (Aasan/Normal/Mushkil), replay tutorial and
+  "Ho gaya", opened from the menu or pause screen. Uses `paper_settings.png`.
 - All screens are custom drawn with `assets/ui/*.png` + `CounterStyle`
   (`scripts/ui_style.gd`): ink black, paper cream, one red, one blue, Kalam Bold
   display + Mukta body, no default Godot theme controls. Every string comes from
   `data/hinglish.json` (`ui` / `memes`); `neplish.json` and `Lang` stay unused.
 
-Verified after the UI work:
+Player-experience pass (six parts), tunables in `scripts/feel_config.gd`:
+- Hit feedback: `scripts/feel_fx.gd` pools dust puffs and flying momo meshes;
+  `Game._apply_hit()` adds weighted hit-stop/shake, wobble, FX and HUD floating text
+  (`hud.floatLost`, `+score`). Crash feedback shares the FX and wobble.
+- Tip warning: `Scooter.tip_warning()` / `VehicleVisual` lean + shell pulse + creak
+  sound before steamers drop; the top steamer stays visible for `TIP_WARN_SECONDS`.
+  Player sees `hud.tipWarning` edge frame and tag; HUD state exposes `tip_warning`.
+- First-delivery tutorial: five steps (drive, restock, deliver, kick, throw), `X` or
+  HUD skip slip (`tutorial.skip`), seen flag in `user://momo_prefs.cfg`
+  (`[tutorial] seen=true`). Replay from Settings forces a fresh tutorial match.
+- Comeback bonus (+2 on the trailing rider's next delivery) and final-30 s golden VIP
+  order (+5, gold beacon, banner, `vip` chime, HUD order slip line).
+- Fair AI: difficulty-scaled mistakes and a visibility-guarded stuck teleport.
+- Result receipt: 6 rows incl. `result.momosDropped` ("Gire momos").
+
+Verified after the UI + player-experience work:
 - `tests/test_smoke_match.gd` passes.
-- `tests/test_match_rules.gd`: 59/59 PASS.
+- `tests/test_match_rules.gd`: 112/112 PASS.
 - `tests/test_full_match.gd`: 3 full 120 s matches, failures=0.
-- `tests/test_ui_controls.gd`: 64/64 PASS (mouse clicks, touch tap via mouse
-  emulation, keyboard focus/activation, Esc/Enter safety, signals, sound + difficulty
-  wiring, pause/result transitions).
-- Rendered movie frames inspected for menu, HUD (normal / toast+banner / low steamers),
-  pause, settings (menu + paused match), result win/lose/draw.
+- `tests/test_ui_controls.gd`: 86/86 PASS (mouse clicks, touch tap via mouse
+  emulation, keyboard focus/activation, Esc/Enter safety, signals, sound/shake/
+  difficulty/tutorial wiring, tutorial replay + HUD skip, pause/result transitions).
+- Rendered movie frames inspected for menu, HUD (normal / toast+banner / low steamers /
+  comeback+VIP / floating hit text / tip-warning edge frame), tutorial (+ skip slip),
+  pause, settings (5 rows), result win/lose/draw (6 rows).
 - Not yet done: real hand playtest of the full window.
 
 ## Repo / rules
@@ -56,22 +74,27 @@ Verified after the UI work:
 `scripts/ui.gd` (`GameUI extends CanvasLayer`):
 - Signals: `play_pressed`, `difficulty_selected(difficulty)`, `resume_pressed`,
   `restart_pressed`, `menu_pressed`, `play_again_pressed`, `pause_pressed`,
-  `sound_toggled(enabled)`, `settings_closed`.
+  `sound_toggled(enabled)`, `shake_toggled(enabled)`, `tutorial_requested`,
+  `tutorial_skip_pressed`, `settings_closed`.
 - Methods: `show_menu(meta)`, `show_hud()`, `show_pause()`, `show_result(result)`,
   `show_settings(meta)`, `hide_settings()`, `is_settings_open()`, `update_hud(state)`,
-  `show_toast(text)`, `show_banner(text)`, `set_difficulty(diff)`,
-  `set_settings(sound_enabled, difficulty)`, `get_settings()`.
+  `show_toast(text)`, `show_banner(text)`, `spawn_float_text(text, anchor, color)`,
+  `set_difficulty(diff)`, `set_settings(sound_enabled, difficulty, shake_enabled=true)`,
+  `set_shake_enabled(enabled)`, `get_settings()`.
 - `_screen` is one of `menu`, `hud`, `pause`, `result`; settings is an overlay on top
   and clears `input_enabled` on the screen underneath.
 
 `scripts/sfx.gd`: `enabled`, `set_enabled(value)`, `is_enabled()` master switch.
-`scripts/game.gd`: `sound_enabled` export + `_on_ui_sound_toggled`, difficulty via
-`_on_ui_difficulty_selected`, `_unhandled_input` ignores gameplay keys while settings is
-open.
+`scripts/game.gd`: `sound_enabled` / `shake_enabled` exports + `_on_ui_sound_toggled` /
+`_on_ui_shake_toggled`, difficulty via `_on_ui_difficulty_selected`, tutorial replay
+`start_match(null, true)`, tutorial skip on `X`, HUD state keys `tip_warning`,
+`tutorial_active`, `tutorial_step`, `tutorial_skip`, `vip_active`, `vip_bonus`,
+`comeback_player`, `comeback_rival`, `comeback_text`; `_unhandled_input` ignores
+gameplay keys while settings is open.
 `scripts/ui_style.gd`: palette, fonts, cached textures, `fit_size`, `wrap_lines`,
 `draw_text_left`, `draw_text_centered`, `wobble_line`, `draw_stamp_frame`, `key_code`,
 `draw_bar`.
-`tools/gen_ui_art.py`: regenerates all 34 `assets/ui/*.png` (Python 3 + Pillow). After
+`tools/gen_ui_art.py`: regenerates all 35 `assets/ui/*.png` (Python 3 + Pillow). After
 regenerating run `godot --headless --path . --import`. Do not reintroduce raw
 `ImageDraw` alpha-replace: use the `AlphaDraw` wrapper.
 
